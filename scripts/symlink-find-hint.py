@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """PreToolUse hook: hint when `find <symlinked dir>` (no trailing slash) returns nothing."""
-import json, os, re, shlex, sys
+import bisect, json, os, re, shlex, sys
 
 
 def expand(p):
@@ -11,17 +11,28 @@ def expand(p):
 OPEN = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([\w.-]+)\1")
 
 
+def strip_heredocs(cmd):  # heredoc bodies are data, not commands
+    lines, where, out, i = cmd.split("\n"), {}, [], 0
+    for n, line in enumerate(lines):
+        where.setdefault(line.strip(), []).append(n)
+    while i < len(lines):
+        line, end = lines[i], i
+        for m in OPEN.finditer(line):
+            pre = line[:m.start()]
+            if pre.count('"') % 2 or pre.count("'") % 2:
+                continue  # a quoted `<<` opens nothing
+            closes = where.get(m.group(2), [])
+            k = bisect.bisect_right(closes, end)
+            if k == len(closes):
+                break  # never closes, so not a heredoc: `$((1<<3))`
+            end = closes[k]
+        out.append(OPEN.sub("", line) if end > i else line)
+        i = end + 1
+    return out
+
+
 def segments(cmd):
-    lines, ends, body = [], [], []
-    for line in cmd.split("\n"):  # heredoc bodies are data, not commands
-        if ends:
-            body.append(line)
-            ends = ends[line.strip() == ends[0]:]
-            body = body if ends else []
-            continue
-        ends = [m.group(2) for m in OPEN.finditer(line)]
-        lines.append(OPEN.sub("", line))
-    lines += body  # an opener that never closes was not a heredoc: `$((1<<3))`, a quoted `<<`
+    lines = strip_heredocs(cmd)
     lex = shlex.shlex(re.sub(r"\$\(|`", " ; ", "\n ; ".join(lines)), posix=True, punctuation_chars=";&|()")
     lex.whitespace_split = True
     seg = []
@@ -45,9 +56,9 @@ def check(cmd):
                 inner = check(seg[i + 1])
                 if inner:
                     return inner
-        i = next((i for i, t in enumerate(seg) if os.path.basename(t) == "find"), None)
-        if i and not all(t in LEAD or t[:1] == "-" or t[:1].isdigit() or "=" in t for t in seg[:i]):
-            i = None  # `grep -A 3 find dir`: find is an argument there, not the command
+        i = next((i for i, t in enumerate(seg) if os.path.basename(t) == "find" and (
+            i == 0 or seg[i - 1] in LEAD or "=" in seg[i - 1]  # a number only counts after a wrapper: `timeout 5 find`
+            or seg[i - 1].isdigit() and any(os.path.basename(w) in LEAD for w in seg[:i]))), None)
         if i is None or any(a in ("-L", "-H", "-follow") for a in seg):
             continue
         for a in seg[i + 1:]:
