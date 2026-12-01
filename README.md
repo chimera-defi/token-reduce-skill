@@ -37,8 +37,9 @@ bash tests/test_e2e.sh
 
 Three weeks of one fleet's agent transcripts (2026-11-09 to 11-30, about 125k tool calls, each counted once):
 
-- The symlink hint fired 24 times and 23 were followed by a corrected command. It stays.
-- The path helper was called 2 times and the skill text was loaded 0 times. Of 54 earlier calls that returned paths, a returned path was opened next in 18 (33%). Replaying 58 real search chains through it put the file the agent ended up opening in its top 20 for 11 (19%). It stays small and is not enforced.
+- The symlink hint fired 24 times since it shipped on 2026-11-08 (20 of them in these three weeks) and 23 were followed by a corrected command. It stays.
+- The path helper was run 0 times: the 2 commands first counted as calls only checked that it was installed. The skill was invoked through the Skill tool 0 times. Replaying 58 real search chains through the helper put the file the agent ended up opening in its top 20 for 11 (19%). It stays small and is not enforced.
+- Withdrawn on 2026-12-01 after an audit: an earlier line here said a returned path was opened next in 18 of 54 earlier calls (33%). That count included commands that only mentioned the helper, and it matched any returned path opened or searched within the next six tool calls.
 - The `$HOME` / `~/workspace` aggregate mode had 0 calls, so it is gone; the helper refuses there (exit 2).
 - Nothing here blocks a command. Blocking was removed earlier after false blocks, and broad scans were about 6% of tool-result text.
 
