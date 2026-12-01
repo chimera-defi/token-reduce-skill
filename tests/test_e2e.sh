@@ -49,6 +49,12 @@ refuse "symlinked workspace" "$T/wslink" ""
 mkdir -p "$T/home2" "$T/ws2/secrets"; echo 'send_message timers quokka' > "$T/ws2/secrets/n.md"; ln -s "$T/ws2" "$T/home2/workspace"
 refuse "workspace is a symlink" "$T/ws2" "" "$T/home2"
 chk "repo search after refusals" grep -q './README.md' <<<"$(run "$B/token-reduce-paths.sh" quokka)"
+N="$T/no-rg"; mkdir "$N"; for c in bash basename tr awk git; do ln -s "$(command -v "$c")" "$N/$c"; done
+out="$(cd "$R" && PATH="$N" HOME="$H" "$B/token-reduce-paths.sh" quokka 2>"$T/err")"; rc=$?
+chk "missing rg rc3 and diagnostic" bash -c '[[ $1 == 3 && -z $2 && $(cat "$3") == "token-reduce: rg (ripgrep) not found" ]]' _ "$rc" "$out" "$T/err"
+out="$(run env TOKEN_REDUCE_REPO_ROOT="$T/missing" "$B/token-reduce-paths.sh" quokka 2>"$T/err")"; rc=$?
+chk "invalid root rc2 and diagnostic" bash -c '[[ $1 == 2 && -z $2 && $(cat "$3") == "token-reduce: TOKEN_REDUCE_REPO_ROOT is not a folder" ]]' _ "$rc" "$out" "$T/err"
+chk "unset root outside git falls back to cwd" grep -q './n.md' <<<"$(cd "$H/real" && echo quokka > n.md && env -u TOKEN_REDUCE_REPO_ROOT HOME="$H" "$B/token-reduce-paths.sh" quokka)"
 
 hook() { HOME="$H" python3 "$S/symlink-find-hint.py"; }
 bash_in() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" | hook; }
@@ -56,6 +62,12 @@ chk "hook non-Bash silent" test -z "$(echo '{"tool_name":"Read","tool_input":{"c
 chk "hook ls silent" test -z "$(bash_in 'ls -la')"
 out="$(bash_in "find $H/linkdir -name x")"
 chk "hook symlink hint" python3 -c 'import json,sys; assert "additionalContext" in json.loads(sys.argv[1])["hookSpecificOutput"]' "$out"
+chk "hook hint wording" python3 -c 'import json,sys; s=json.loads(sys.argv[1])["hookSpecificOutput"]["additionalContext"]; assert s.startswith("find hint:") and "does not descend" in s and "-name/-type" not in s' "$out"
+python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"cat <<\047DATA-END\047\n" + "cat <<EOF\nx\n" * 1500 + "DATA-END\n ; find ~/linkdir"}}, sys.stdout)' > "$T/long.json"
+chk "hook many heredocs (18 KB) bounded and silent" bash -c 'HOME="$1" timeout 2 python3 "$2" < "$3" > "$4" && test ! -s "$4"' _ "$H" "$S/symlink-find-hint.py" "$T/long.json" "$T/long.out"
+chk "hook over 20k chars silent" test -z "$(bash_in "$(printf 'x%.0s' $(seq 20000)); find $H/linkdir")"
+python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"x" * 10000 + "; find ~/linkdir"}}, sys.stdout)' > "$T/medium.json"
+chk "hook 10KB real find hint" bash -c 'HOME="$1" python3 "$2" < "$3" | grep -q additionalContext' _ "$H" "$S/symlink-find-hint.py" "$T/medium.json"
 chk "hook trailing slash silent" test -z "$(bash_in "find $H/linkdir/ -name x")"
 chk "hook -L silent" test -z "$(bash_in "find -L $H/linkdir")"
 chk "hook real dir silent" test -z "$(bash_in "find $H/real -name x")"

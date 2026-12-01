@@ -45,15 +45,17 @@ def check(cmd):
                 break
             p = expand(a)
             if not p.endswith("/") and os.path.islink(p) and os.path.isdir(p):
-                msg = (f"find hint: '{a}' is a symlink to a directory; find does not descend it, so "
-                       f"-name/-type tests find nothing. Use '{a}/' (trailing slash) or find -L.")
+                msg = (f"find hint: '{a}' is a symlink to a directory; find does not descend "
+                       f"a symlinked start folder without a trailing slash. Use '{a}/' or find -L.")
                 return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": msg}}
 
 
 try:
     data = json.load(sys.stdin)
     if data.get("tool_name") == "Bash":
-        out = check(str((data.get("tool_input") or {}).get("command", "")))
+        cmd = str((data.get("tool_input") or {}).get("command", ""))
+        # cheap exits first: this runs before every Bash call; long or heredoc-heavy commands are skipped
+        out = check(cmd) if "find" in cmd and len(cmd) <= 20000 and cmd.count("<<") <= 20 else None
         if out:
             print(json.dumps(out))
 except BaseException:

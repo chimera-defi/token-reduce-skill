@@ -6,7 +6,7 @@ Small helpers that keep agents from scanning whole repos to find one file.
 |---|---|
 | `scripts/token-reduce.sh` | `paths` / `snippet`: ranked candidate files for a few query words (rg only) |
 | `scripts/token-reduce-{paths,snippet,adaptive}.sh` | symlinks; the name picks the verb (`adaptive` = `paths`) |
-| `scripts/symlink-find-hint.py` | Claude Code PreToolUse hook: warns when `find` targets a symlinked dir without a trailing slash, which silently returns nothing |
+| `scripts/symlink-find-hint.py` | Claude Code PreToolUse hook: warns that `find` does not descend a symlinked start dir without a trailing slash |
 | `scripts/deploy.sh` | shows diffs (default) or installs (`--apply`) the hook copy and the `~/.local/bin` wrappers |
 | `SKILL.md` | the skill text agents see |
 
