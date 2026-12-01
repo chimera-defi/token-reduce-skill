@@ -12,7 +12,7 @@ echo 'def send_message(): pass' > "$R/src/session_send.py"; echo 'session timers
 echo 'readme: the quokka marker' > "$R/README.md"; echo 'send timers' > "$R/docs/send_timers_notes.md"
 for d in agent-memory secrets x-holdout; do echo 'send_message timers quokka' > "$H/workspace/$d/n.md"; done
 git -C "$R" init -q && git -C "$R" add -A
-ln -s "$H/real" "$H/linkdir";
+ln -s "$H/real" "$H/linkdir"
 B="$T/bin"; mkdir "$B"; for n in paths snippet adaptive; do ln -s "$S/token-reduce.sh" "$B/token-reduce-$n.sh"; done
 ln -s "$S/token-reduce.sh" "$B/mystery"
 run() { (cd "$R" && HOME="$H" "$@"); }
@@ -33,9 +33,9 @@ chk "adaptive alias" grep -q './README.md' <<<"$(run "$B/token-reduce-adaptive.s
 chk "verb arg" grep -q './README.md' <<<"$(run "$S/token-reduce.sh" paths quokka)"
 run "$B/mystery" x 2>/dev/null; chk "unknown basename rc2" test $? -eq 2
 ln -s "$H/workspace" "$T/wslink"
-refuse() { # name, cwd, repo-root override
-  local n="$1" d="$2" rr="$3" so se rc
-  so="$(cd "$d" && HOME="$H" TOKEN_REDUCE_REPO_ROOT="$rr" "$B/token-reduce-paths.sh" send_message timers quokka 2>"$T/err")"; rc=$?
+refuse() { # name, cwd, repo-root override, [HOME]
+  local n="$1" d="$2" rr="$3" h="${4:-$H}" so se rc
+  so="$(cd "$d" && HOME="$h" TOKEN_REDUCE_REPO_ROOT="$rr" "$B/token-reduce-paths.sh" send_message timers quokka 2>"$T/err")"; rc=$?
   se="$(cat "$T/err")"
   chk "refuse rc2 ($n)" test $rc -eq 2
   chk "refuse empty stdout ($n)" test -z "$so"
@@ -46,6 +46,8 @@ refuse "home" "$H" ""
 refuse "workspace" "$H/workspace" ""
 refuse "root override" "$R" "$H"
 refuse "symlinked workspace" "$T/wslink" ""
+mkdir -p "$T/home2" "$T/ws2/secrets"; echo 'send_message timers quokka' > "$T/ws2/secrets/n.md"; ln -s "$T/ws2" "$T/home2/workspace"
+refuse "workspace is a symlink" "$T/ws2" "" "$T/home2"
 chk "repo search after refusals" grep -q './README.md' <<<"$(run "$B/token-reduce-paths.sh" quokka)"
 
 hook() { HOME="$H" python3 "$S/symlink-find-hint.py"; }
