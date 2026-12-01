@@ -33,6 +33,15 @@ On the live host `~/.claude/skills/token-reduce` points at `.worktrees/main`, a 
 bash tests/test_e2e.sh
 ```
 
+## What we measured (2026-12-01)
+
+Three weeks of one fleet's agent transcripts (2026-11-09 to 11-30, about 125k tool calls, each counted once):
+
+- The symlink hint fired 24 times and 23 were followed by a corrected command. It stays.
+- The path helper was called 2 times and the skill text was loaded 0 times. Of 54 earlier calls that returned paths, a returned path was opened next in 18 (33%). Replaying 58 real search chains through it put the file the agent ended up opening in its top 20 for 11 (19%). It stays small and is not enforced.
+- The `$HOME` / `~/workspace` aggregate mode had 0 calls, so it is gone; the helper refuses there (exit 2).
+- Nothing here blocks a command. Blocking was removed earlier after false blocks, and broad scans were about 6% of tool-result text.
+
 ## History
 
 Until 2026-11-08 this repo also held a qmd backend, an MCP server, telemetry, benchmarks and many hook rules (about 33k lines, 18k of it code). Usage evidence and the reasons each part was dropped: `SHRINK-PLAN.md` and `SHRINK-REPORT.md`. The old code is at commit `b3f1f89`.
