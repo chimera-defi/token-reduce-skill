@@ -45,16 +45,29 @@ cd "$root" || exit 1
 # content search skips big and data files so logs cannot outrank code on raw hit count
 cx=(--max-filesize 1M -g '!artifacts/token-reduction/**' -g '!*.{jsonl,ndjson,log,csv,tsv}')
 list="$(
+  set -o pipefail
   {
+    st=0  # 124 = a search hit the 20 s cap, 2 = rg reported an error
     timeout 20 rg --files -g '!artifacts/token-reduction/**' 2>/dev/null \
       | TR_Q="${query,,}" awk -v ws="${words[*]}" 'BEGIN{n=split(ws,w," "); if(!n){w[1]=ENVIRON["TR_Q"];n=1}}
           {p=tolower($0); s=0; for(i=1;i<=n;i++) if(index(p,w[i])) s++; if(s) printf "P\t%d\t%s\n", s, $0}'
+    r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
     timeout 20 rg -c -i -F --no-messages "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null \
       | sed 's/^\(.*\):\([0-9][0-9]*\)$/C\t\2\t\1/'
+    r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
+    exit "$st"
   } | sort -s -t$'\t' -k1,1r -k2,2nr \
-    | awk -F'\t' '!seen[$3]++ {print "./" $3}' | head -n "$top"
-)"
-[[ -n $list ]] || { echo "No results found."; exit 0; }
+    | awk -F'\t' -v top="$top" '!seen[$3]++ && n++ < top {print "./" $3}'
+)"; st=$?
+if [[ -z $list ]]; then
+  case $st in
+    0) echo "No results found."; exit 0 ;;
+    124) echo 'token-reduce: search timed out after 20 s; no results' >&2 ;;
+    *) echo 'token-reduce: no results, and rg reported an error, so the search may be incomplete' >&2 ;;
+  esac
+  exit 1
+fi
+[[ $st -ne 124 ]] || echo 'token-reduce: search timed out after 20 s; the list may be incomplete' >&2
 printf '%s\n' "$list"
 if [[ $verb == snippet ]]; then
   echo

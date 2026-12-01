@@ -18,9 +18,6 @@ def strip_heredocs(cmd):  # heredoc bodies are data, not commands
     while i < len(lines):
         line, end = lines[i], i
         for m in OPEN.finditer(line):
-            pre = line[:m.start()]
-            if pre.count('"') % 2 or pre.count("'") % 2:
-                continue  # a quoted `<<` opens nothing
             closes = where.get(m.group(2), [])
             k = bisect.bisect_right(closes, end)
             if k == len(closes):
@@ -48,23 +45,29 @@ def segments(cmd):
 LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "timeout")
 
 
-def check(cmd):
+def check(cmd, cwd=""):
     cmd = re.sub(r"^\s*rtk\s+(proxy\s+)?", "", cmd)
     for seg in segments(cmd):
         for i, t in enumerate(seg[1:-1], 1):  # recurse into `bash -c '...'`
             if t == "-c" and os.path.basename(seg[i - 1]) in ("bash", "sh", "zsh"):
-                inner = check(seg[i + 1])
+                inner = check(seg[i + 1], cwd)
                 if inner:
                     return inner
-        i = next((i for i, t in enumerate(seg) if os.path.basename(t) == "find" and (
-            i == 0 or seg[i - 1] in LEAD or "=" in seg[i - 1]  # a number only counts after a wrapper: `timeout 5 find`
-            or seg[i - 1].isdigit() and any(os.path.basename(w) in LEAD for w in seg[:i]))), None)
+        i, wrapped = None, False
+        for n, t in enumerate(seg):  # find at command position; a number only counts after a wrapper: `timeout 5 find`
+            if os.path.basename(t) == "find" and (
+                    n == 0 or seg[n - 1] in LEAD or "=" in seg[n - 1] or wrapped and seg[n - 1].isdigit()):
+                i = n
+                break
+            wrapped = wrapped or os.path.basename(t) in LEAD
         if i is None or any(a in ("-L", "-H", "-follow") for a in seg):
             continue
         for a in seg[i + 1:]:
+            if a == "-P":  # the default: never follow symlinks
+                continue
             if a.startswith(("-", "(", "!")):
                 break
-            p = expand(a)
+            p = os.path.join(cwd, expand(a))  # a relative path is relative to the call's cwd
             if not p.endswith("/") and os.path.islink(p) and os.path.isdir(p):
                 msg = (f"find hint: '{a}' is a symlink to a directory; find does not descend "
                        f"a symlinked start folder without a trailing slash. Use '{a}/' or find -L.")
@@ -76,7 +79,7 @@ try:
     if data.get("tool_name") == "Bash":
         cmd = str((data.get("tool_input") or {}).get("command", ""))
         # cheap exits first: this runs before every Bash call; very long commands are skipped
-        out = check(cmd) if "find" in cmd and len(cmd) <= 20000 else None
+        out = check(cmd, str(data.get("cwd") or "")) if "find" in cmd and len(cmd) <= 20000 else None
         if out:
             print(json.dumps(out))
 except BaseException:
