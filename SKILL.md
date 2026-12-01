@@ -17,7 +17,7 @@ token-reduce-snippet send_message          # top 10 paths + up to 40 file:line h
 ```
 
 - Run it from inside the repo. A file whose path matches more of your words ranks first; files whose content matches fill the remaining slots.
-- From `$HOME` or `~/workspace` it does a bounded, private-safe search (paths only, no snippet lines) that skips secrets, agent memory and holdouts. `cd` into a repo for a real answer.
+- From `$HOME` or `~/workspace` it refuses (exit 2); `cd` into a repo or set `TOKEN_REDUCE_REPO_ROOT`.
 - `No results found.` means nothing matched. Try different words or a symbol name.
 - In Claude Code the built-in Grep and Glob tools are fine for a known name. This helper is for vague, multi-word lookups.
 - Repo-relative form: `./scripts/token-reduce-paths.sh <words>`.

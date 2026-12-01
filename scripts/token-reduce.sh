@@ -2,7 +2,7 @@
 # token-reduce: path finder. Verbs: paths, snippet. Deps: bash, rg, coreutils, git.
 set -u
 usage() { echo "usage: token-reduce-paths <words...> | token-reduce-snippet <words...>
-Lists up to 20 candidate files, 10 plus file:line hits for snippet (./rel in a repo; absolute at \$HOME or ~/workspace)."; }
+Lists up to 20 candidate files, 10 plus file:line hits for snippet (paths are ./rel to the repo root)."; }
 name="$(basename "$0")"
 case "${1:-}" in
   paths|snippet) verb="$1"; shift ;;
@@ -31,45 +31,10 @@ root="${TOKEN_REDUCE_REPO_ROOT:-}"
 root="$(cd "$root" 2>/dev/null && pwd -P)" || root="$PWD"
 home="$(cd "$HOME" 2>/dev/null && pwd -P)" || home="$HOME"
 
-private_dirs=(agent-memory secrets .ssh .gnupg .codex .claude .config .local .cache state private node_modules .git venv .venv venvs .venvs env .env virtualenv .virtualenv)
-private() {
-  local d
-  [[ ${1,,} != *holdout* ]] || return 0
-  for d in "${private_dirs[@]}"; do [[ /$1/ == */$d/* ]] && return 0; done
-  return 1
-}
-
-aggregate() {
-  local scan="$home" depth=3 ws f size name inputs=() ex=()
-  echo "token-reduce: aggregate root '$root': bounded search, private dirs excluded; cd into a repo (or set TOKEN_REDUCE_REPO_ROOT) to narrow" >&2
-  if [[ -d $home/workspace ]]; then
-    ws="$(cd "$home/workspace" && pwd -P)" || return 0
-    if [[ $ws != "$home" ]] && ! private "$ws"; then scan="$ws"; inputs+=("$scan"); fi
-  fi
-  if [[ $root == "$home" ]]; then
-    for f in "$home"/*.md; do
-      [[ -f $f && ! -L $f ]] || continue
-      private "$f" && continue
-      size="$(stat -c %s -- "$f" 2>/dev/null)" || continue
-      [[ $size =~ ^[0-9]+$ && $size -le 1048576 ]] || continue
-      inputs+=("$f")
-    done
-  fi
-  [[ ${#inputs[@]} -gt 0 ]] || return 0
-  [[ $scan != "$home" ]] || depth=1
-  for name in "${private_dirs[@]}"; do ex+=(--iglob "!$name"); done
-  (
-    cd "$scan" || exit 0
-    timeout 20 rg --no-config --no-ignore --hidden --no-follow -l -i -F --max-depth "$depth" --max-filesize 1M \
-      -g '*.md' -g '*.toml' -g '*.json' -g '*.sh' -g '*.py' "${ex[@]}" --iglob '!*holdout*' --color never \
-      "${pat[@]}" -- "${inputs[@]}" | head -n 20
-  )
-}
-
-if [[ $root == "$home" || $root == "$home/workspace" ]]; then
-  out="$(aggregate)"
-  [[ -n $out ]] && printf '%s\n' "$out" || echo "No results found."
-  exit 0
+ws="$(cd "$home/workspace" 2>/dev/null && pwd -P)" || ws=""
+if [[ $root == "$home" || ( -n $ws && $root == "$ws" ) ]]; then
+  echo 'token-reduce: not searching $HOME or ~/workspace as a whole; cd into a repo or set TOKEN_REDUCE_REPO_ROOT to one' >&2
+  exit 2
 fi
 
 cd "$root" || exit 1
