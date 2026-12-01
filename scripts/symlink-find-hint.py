@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """PreToolUse hook: hint when `find <symlinked dir>` (no trailing slash) returns nothing."""
-import json, os, re, shlex, sys
+import bisect, json, os, re, shlex, sys
 
 
 def expand(p):
@@ -8,12 +8,28 @@ def expand(p):
     return os.path.expanduser(p)
 
 
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n\s*\2[ \t]*(?=\n|$)", re.S)
+OPEN = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([\w.-]+)\1")
+
+
+def strip_heredocs(cmd):  # heredoc bodies are data, not commands
+    lines, where, out, i = cmd.split("\n"), {}, [], 0
+    for n, line in enumerate(lines):
+        where.setdefault(line.strip(), []).append(n)
+    while i < len(lines):
+        line, end = lines[i], i
+        for m in OPEN.finditer(line):
+            closes = where.get(m.group(2), [])
+            k = bisect.bisect_right(closes, end)
+            if k < len(closes):  # an opener that never closes is not a heredoc: `$((1<<3))`
+                end = closes[k]
+        out.append(OPEN.sub("", line) if end > i else line)
+        i = end + 1
+    return out
 
 
 def segments(cmd):
-    cmd = HEREDOC.sub(lambda m: m.group(3), cmd)  # heredoc bodies are data, not commands
-    lex = shlex.shlex(re.sub(r"\$\(|`|\n", " ; ", cmd), posix=True, punctuation_chars=";&|()")
+    lines = strip_heredocs(cmd)
+    lex = shlex.shlex(re.sub(r"\$\(|`", " ; ", "\n ; ".join(lines)), posix=True, punctuation_chars=";&|()")
     lex.whitespace_split = True
     seg = []
     for t in lex:
@@ -28,32 +44,41 @@ def segments(cmd):
 LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "timeout")
 
 
-def check(cmd):
+def check(cmd, cwd=""):
     cmd = re.sub(r"^\s*rtk\s+(proxy\s+)?", "", cmd)
     for seg in segments(cmd):
         for i, t in enumerate(seg[1:-1], 1):  # recurse into `bash -c '...'`
             if t == "-c" and os.path.basename(seg[i - 1]) in ("bash", "sh", "zsh"):
-                inner = check(seg[i + 1])
+                inner = check(seg[i + 1], cwd)
                 if inner:
                     return inner
-        i = next((i for i, t in enumerate(seg) if os.path.basename(t) == "find"
-                  and (i == 0 or seg[i - 1] in LEAD or seg[i - 1].isdigit() or "=" in seg[i - 1])), None)
+        i, wrapped = None, False
+        for n, t in enumerate(seg):  # find at command position; a number only counts after a wrapper: `timeout 5 find`
+            if os.path.basename(t) == "find" and (
+                    n == 0 or seg[n - 1] in LEAD or "=" in seg[n - 1] or wrapped and seg[n - 1].isdigit()):
+                i = n
+                break
+            wrapped = wrapped or os.path.basename(t) in LEAD
         if i is None or any(a in ("-L", "-H", "-follow") for a in seg):
             continue
         for a in seg[i + 1:]:
+            if a == "-P":  # the default: never follow symlinks
+                continue
             if a.startswith(("-", "(", "!")):
                 break
-            p = expand(a)
+            p = os.path.join(cwd, expand(a))  # a relative path is relative to the call's cwd
             if not p.endswith("/") and os.path.islink(p) and os.path.isdir(p):
-                msg = (f"find hint: '{a}' is a symlink to a directory; find does not descend it, so "
-                       f"-name/-type tests find nothing. Use '{a}/' (trailing slash) or find -L.")
+                msg = (f"find hint: '{a}' is a symlink to a directory; find does not descend "
+                       f"a symlinked start folder without a trailing slash. Use '{a}/' or find -L.")
                 return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": msg}}
 
 
 try:
     data = json.load(sys.stdin)
     if data.get("tool_name") == "Bash":
-        out = check(str((data.get("tool_input") or {}).get("command", "")))
+        cmd = str((data.get("tool_input") or {}).get("command", ""))
+        # cheap exits first: this runs before every Bash call; very long commands are skipped
+        out = check(cmd, str(data.get("cwd") or "")) if "find" in cmd and len(cmd) <= 20000 else None
         if out:
             print(json.dumps(out))
 except BaseException:
