@@ -12,13 +12,16 @@ OPEN = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([\w.-]+)\1")
 
 
 def segments(cmd):
-    lines, ends = [], []
+    lines, ends, body = [], [], []
     for line in cmd.split("\n"):  # heredoc bodies are data, not commands
         if ends:
+            body.append(line)
             ends = ends[line.strip() == ends[0]:]
+            body = body if ends else []
             continue
         ends = [m.group(2) for m in OPEN.finditer(line)]
         lines.append(OPEN.sub("", line))
+    lines += body  # an opener that never closes was not a heredoc: `$((1<<3))`, a quoted `<<`
     lex = shlex.shlex(re.sub(r"\$\(|`", " ; ", "\n ; ".join(lines)), posix=True, punctuation_chars=";&|()")
     lex.whitespace_split = True
     seg = []
