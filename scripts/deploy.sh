@@ -10,12 +10,18 @@ bak="$HOME/backups/token-reduce-$(date +%Y%m%d-%H%M%S)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 targets=("$here/symlink-find-hint.py:$HOME/.claude/hooks/token-reduce/symlink-find-hint.py")
 for n in paths snippet adaptive; do
-  printf '#!/usr/bin/env bash\nexec "%s/scripts/token-reduce-%s.sh" "$@"\n' "$skill" "$n" > "$tmp/w-$n"
+  printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$skill/scripts/token-reduce-$n.sh" > "$tmp/w-$n"
   targets+=("$tmp/w-$n:$HOME/.local/bin/token-reduce-$n")
 done
 for n in manage settings setup structural telemetry-sync updates; do
   printf '#!/usr/bin/env bash\necho "token-reduce-%s was removed (2026-11-08 shrink); use token-reduce-paths <words>" >&2\nexit 2\n' "$n" > "$tmp/w-$n"
   targets+=("$tmp/w-$n:$HOME/.local/bin/token-reduce-$n")
+done
+for n in paths snippet adaptive; do
+  [[ -f $skill/scripts/token-reduce-$n.sh && -x $skill/scripts/token-reduce-$n.sh ]] || { echo "deploy: missing or non-executable finder: $n" >&2; exit 1; }
+done
+for t in "${targets[@]}"; do
+  [[ ! -d ${t#*:} ]] || { echo "deploy: destination is a directory: ${t#*:}" >&2; exit 1; }
 done
 for t in "${targets[@]}"; do
   src="${t%%:*}"; dst="${t#*:}"

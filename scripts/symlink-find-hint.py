@@ -8,12 +8,12 @@ def expand(p):
     return os.path.expanduser(p)
 
 
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n\s*\2[ \t]*(?=\n|$)", re.S)
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)([\w.-]+)\1([^\n]*)\n.*?\n\s*\2[ \t]*(?=\n|$)", re.S)
 
 
 def segments(cmd):
     cmd = HEREDOC.sub(lambda m: m.group(3), cmd)  # heredoc bodies are data, not commands
-    lex = shlex.shlex(re.sub(r"\$\(|`|\n", " ; ", cmd), posix=True, punctuation_chars=";&|()")
+    lex = shlex.shlex(re.sub(r"\$\(|`", " ; ", cmd).replace("\n", "\n ; "), posix=True, punctuation_chars=";&|()")
     lex.whitespace_split = True
     seg = []
     for t in lex:

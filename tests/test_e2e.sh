@@ -77,11 +77,23 @@ chk "hook bash -c nested" grep -q additionalContext <<<"$(bash_in "bash -c 'ls \
 chk "hook grep word find silent" test -z "$(bash_in "grep find $H/linkdir")"
 chk "hook timeout N find" grep -q additionalContext <<<"$(bash_in "timeout 9 /usr/bin/find $H/linkdir -name x")"
 chk "hook find on new line" grep -q additionalContext <<<"$(bash_in "cat <<E\\nx\\nE\\nfind $H/linkdir -name x")"
+chk "hook comment ends at newline" grep -q additionalContext <<<"$(bash_in 'echo x # note\nfind ~/linkdir -type f')"
+chk "hook quoted comment silent" test -z "$(bash_in "echo '# find' ; ls")"
+chk "hook hyphen heredoc silent" test -z "$(bash_in "cat <<'EOF-X'\nfind ~/linkdir -type f\nEOF-X")"
 chk "hook heredoc body silent" test -z "$(bash_in "cat <<E\\nfind $H/linkdir x\\nE")"
 chk "piped stdin still searches repo" grep -q "./README.md" <<<"$(cd "$R" && echo zzz | HOME="$H" "$B/token-reduce-paths.sh" quokka)"
 echo 'garbage{' | hook >"$T/g.out"; chk "hook garbage rc0 silent" test $? -eq 0 -a ! -s "$T/g.out"
 
 D="$T/dhome"; mkdir -p "$D/skill/scripts"
+for n in paths snippet adaptive; do printf '#!/bin/sh\nexit 0\n' > "$D/skill/scripts/token-reduce-$n.sh"; chmod +x "$D/skill/scripts/token-reduce-$n.sh"; done
+P="$T/preflight"; mkdir -p "$P/skill/scripts" "$P/.local/bin/token-reduce-adaptive"
+cp "$D/skill/scripts/"* "$P/skill/scripts/"; echo original > "$P/.local/bin/token-reduce-paths"
+chk "deploy directory preflight atomic" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --apply >"$1/out" 2>"$1/err"; [[ $? == 1 && ! -s $1/out && $(cat "$1/.local/bin/token-reduce-paths") == original && ! -e $1/backups && $(wc -l < "$1/err") == 1 ]]' _ "$P" "$S"
+chmod -x "$P/skill/scripts/token-reduce-paths.sh"
+chk "deploy finder preflight dry run" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --dry-run >"$1/out" 2>"$1/err"; [[ $? == 1 && ! -s $1/out && $(wc -l < "$1/err") == 1 && ! -e $1/backups ]]' _ "$P" "$S"
+Q="$T/\$(touch injected)"; mkdir -p "$Q/scripts"; cp "$D/skill/scripts/"* "$Q/scripts/"
+SKILL_ROOT="$Q" HOME="$T/qhome" bash "$S/deploy.sh" --apply >/dev/null
+chk "deploy wrapper escapes command substitution" bash -c 'cd "$1" && "$2/.local/bin/token-reduce-paths" && test ! -e injected' _ "$T" "$T/qhome"
 SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --apply >/dev/null
 for f in .local/bin/token-reduce-paths .local/bin/token-reduce-adaptive .local/bin/token-reduce-manage .claude/hooks/token-reduce/symlink-find-hint.py; do
   chk "deploy installed $f" test -x "$D/$f"
