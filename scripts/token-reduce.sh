@@ -14,7 +14,7 @@ case "${1:-}" in
 esac
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac
 [[ $# -gt 0 ]] || { usage >&2; exit 2; }
-command -v rg >/dev/null 2>&1 || { echo 'token-reduce: rg (ripgrep) not found' >&2; exit 3; }
+type -P rg >/dev/null || { echo 'token-reduce: rg (ripgrep) not found' >&2; exit 3; }
 if [[ -n ${TOKEN_REDUCE_REPO_ROOT:-} && ! -d $TOKEN_REDUCE_REPO_ROOT ]]; then
   echo 'token-reduce: TOKEN_REDUCE_REPO_ROOT is not a folder' >&2; exit 2
 fi

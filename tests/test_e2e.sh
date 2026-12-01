@@ -52,6 +52,7 @@ chk "repo search after refusals" grep -q './README.md' <<<"$(run "$B/token-reduc
 N="$T/no-rg"; mkdir "$N"; for c in bash basename tr awk git; do ln -s "$(command -v "$c")" "$N/$c"; done
 out="$(cd "$R" && PATH="$N" HOME="$H" "$B/token-reduce-paths.sh" quokka 2>"$T/err")"; rc=$?
 chk "missing rg rc3 and diagnostic" bash -c '[[ $1 == 3 && -z $2 && $(cat "$3") == "token-reduce: rg (ripgrep) not found" ]]' _ "$rc" "$out" "$T/err"
+(cd "$R" && rg() { :; } && export -f rg && PATH="$N" HOME="$H" "$B/token-reduce-paths.sh" quokka >/dev/null 2>&1); chk "exported rg function is not rg" test $? -eq 3
 out="$(run env TOKEN_REDUCE_REPO_ROOT="$T/missing" "$B/token-reduce-paths.sh" quokka 2>"$T/err")"; rc=$?
 chk "invalid root rc2 and diagnostic" bash -c '[[ $1 == 2 && -z $2 && $(cat "$3") == "token-reduce: TOKEN_REDUCE_REPO_ROOT is not a folder" ]]' _ "$rc" "$out" "$T/err"
 chk "unset root outside git falls back to cwd" grep -q './n.md' <<<"$(cd "$H/real" && echo quokka > n.md && env -u TOKEN_REDUCE_REPO_ROOT HOME="$H" "$B/token-reduce-paths.sh" quokka)"
@@ -64,7 +65,9 @@ out="$(bash_in "find $H/linkdir -name x")"
 chk "hook symlink hint" python3 -c 'import json,sys; assert "additionalContext" in json.loads(sys.argv[1])["hookSpecificOutput"]' "$out"
 chk "hook hint wording" python3 -c 'import json,sys; s=json.loads(sys.argv[1])["hookSpecificOutput"]["additionalContext"]; assert s.startswith("find hint:") and "does not descend" in s and "-name/-type" not in s' "$out"
 python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"cat <<\047DATA-END\047\n" + "cat <<EOF\nx\n" * 1500 + "DATA-END\n ; find ~/linkdir"}}, sys.stdout)' > "$T/long.json"
-chk "hook many heredocs (18 KB) bounded and silent" bash -c 'HOME="$1" timeout 2 python3 "$2" < "$3" > "$4" && test ! -s "$4"' _ "$H" "$S/symlink-find-hint.py" "$T/long.json" "$T/long.out"
+chk "hook many heredocs (18 KB) bounded, find after them hints" bash -c 'HOME="$1" timeout 2 python3 "$2" < "$3" | grep -q additionalContext' _ "$H" "$S/symlink-find-hint.py" "$T/long.json"
+python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"cat <<" + "A" * 19500 + "\nfind ~/linkdir\nx\n"}}, sys.stdout)' > "$T/delim.json"
+chk "hook 19 KB heredoc delimiter bounded and silent" bash -c 'HOME="$1" timeout 2 python3 "$2" < "$3" > "$4" && test ! -s "$4"' _ "$H" "$S/symlink-find-hint.py" "$T/delim.json" "$T/delim.out"
 chk "hook over 20k chars silent" test -z "$(bash_in "$(printf 'x%.0s' $(seq 20000)); find $H/linkdir")"
 python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"x" * 10000 + "; find ~/linkdir"}}, sys.stdout)' > "$T/medium.json"
 chk "hook 10KB real find hint" bash -c 'HOME="$1" python3 "$2" < "$3" | grep -q additionalContext' _ "$H" "$S/symlink-find-hint.py" "$T/medium.json"
@@ -80,6 +83,8 @@ chk "hook find on new line" grep -q additionalContext <<<"$(bash_in "cat <<E\\nx
 chk "hook comment ends at newline" grep -q additionalContext <<<"$(bash_in 'echo x # note\nfind ~/linkdir -type f')"
 chk "hook quoted comment silent" test -z "$(bash_in "echo '# find' ; ls")"
 chk "hook hyphen heredoc silent" test -z "$(bash_in "cat <<'EOF-X'\nfind ~/linkdir -type f\nEOF-X")"
+chk "hook here-string is not a heredoc" grep -q additionalContext <<<"$(bash_in "cat <<<word\\nfind $H/linkdir\\nword")"
+chk "hook grep -A N find silent" test -z "$(bash_in "# note\\ngrep -R -A 3 find $H/linkdir")"
 chk "hook heredoc body silent" test -z "$(bash_in "cat <<E\\nfind $H/linkdir x\\nE")"
 chk "piped stdin still searches repo" grep -q "./README.md" <<<"$(cd "$R" && echo zzz | HOME="$H" "$B/token-reduce-paths.sh" quokka)"
 echo 'garbage{' | hook >"$T/g.out"; chk "hook garbage rc0 silent" test $? -eq 0 -a ! -s "$T/g.out"
@@ -89,8 +94,8 @@ for n in paths snippet adaptive; do printf '#!/bin/sh\nexit 0\n' > "$D/skill/scr
 P="$T/preflight"; mkdir -p "$P/skill/scripts" "$P/.local/bin/token-reduce-adaptive"
 cp "$D/skill/scripts/"* "$P/skill/scripts/"; echo original > "$P/.local/bin/token-reduce-paths"
 chk "deploy directory preflight atomic" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --apply >"$1/out" 2>"$1/err"; [[ $? == 1 && ! -s $1/out && $(cat "$1/.local/bin/token-reduce-paths") == original && ! -e $1/backups && $(wc -l < "$1/err") == 1 ]]' _ "$P" "$S"
-chmod -x "$P/skill/scripts/token-reduce-paths.sh"
-chk "deploy finder preflight dry run" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --dry-run >"$1/out" 2>"$1/err"; [[ $? == 1 && ! -s $1/out && $(wc -l < "$1/err") == 1 && ! -e $1/backups ]]' _ "$P" "$S"
+F="$T/finder"; mkdir -p "$F/skill/scripts"; cp "$D/skill/scripts/"* "$F/skill/scripts/"; chmod -x "$F/skill/scripts/token-reduce-paths.sh"
+chk "deploy finder preflight dry run" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --dry-run >"$1/out" 2>"$1/err"; [[ $? == 1 && ! -s $1/out && $(cat "$1/err") == "deploy: missing or non-executable finder: paths" && ! -e $1/backups ]]' _ "$F" "$S"
 Q="$T/\$(touch injected)"; mkdir -p "$Q/scripts"; cp "$D/skill/scripts/"* "$Q/scripts/"
 SKILL_ROOT="$Q" HOME="$T/qhome" bash "$S/deploy.sh" --apply >/dev/null
 chk "deploy wrapper escapes command substitution" bash -c 'cd "$1" && "$2/.local/bin/token-reduce-paths" && test ! -e injected' _ "$T" "$T/qhome"

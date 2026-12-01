@@ -8,12 +8,18 @@ def expand(p):
     return os.path.expanduser(p)
 
 
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)([\w.-]+)\1([^\n]*)\n.*?\n\s*\2[ \t]*(?=\n|$)", re.S)
+OPEN = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([\w.-]+)\1")
 
 
 def segments(cmd):
-    cmd = HEREDOC.sub(lambda m: m.group(3), cmd)  # heredoc bodies are data, not commands
-    lex = shlex.shlex(re.sub(r"\$\(|`", " ; ", cmd).replace("\n", "\n ; "), posix=True, punctuation_chars=";&|()")
+    lines, ends = [], []
+    for line in cmd.split("\n"):  # heredoc bodies are data, not commands
+        if ends:
+            ends = ends[line.strip() == ends[0]:]
+            continue
+        ends = [m.group(2) for m in OPEN.finditer(line)]
+        lines.append(OPEN.sub("", line))
+    lex = shlex.shlex(re.sub(r"\$\(|`", " ; ", "\n ; ".join(lines)), posix=True, punctuation_chars=";&|()")
     lex.whitespace_split = True
     seg = []
     for t in lex:
@@ -36,8 +42,9 @@ def check(cmd):
                 inner = check(seg[i + 1])
                 if inner:
                     return inner
-        i = next((i for i, t in enumerate(seg) if os.path.basename(t) == "find"
-                  and (i == 0 or seg[i - 1] in LEAD or seg[i - 1].isdigit() or "=" in seg[i - 1])), None)
+        i = next((i for i, t in enumerate(seg) if os.path.basename(t) == "find"), None)
+        if i and not all(t in LEAD or t[:1] == "-" or t[:1].isdigit() or "=" in t for t in seg[:i]):
+            i = None  # `grep -A 3 find dir`: find is an argument there, not the command
         if i is None or any(a in ("-L", "-H", "-follow") for a in seg):
             continue
         for a in seg[i + 1:]:
@@ -54,8 +61,8 @@ try:
     data = json.load(sys.stdin)
     if data.get("tool_name") == "Bash":
         cmd = str((data.get("tool_input") or {}).get("command", ""))
-        # cheap exits first: this runs before every Bash call; long or heredoc-heavy commands are skipped
-        out = check(cmd) if "find" in cmd and len(cmd) <= 20000 and cmd.count("<<") <= 20 else None
+        # cheap exits first: this runs before every Bash call; very long commands are skipped
+        out = check(cmd) if "find" in cmd and len(cmd) <= 20000 else None
         if out:
             print(json.dumps(out))
 except BaseException:
