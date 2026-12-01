@@ -20,9 +20,8 @@ def strip_heredocs(cmd):  # heredoc bodies are data, not commands
         for m in OPEN.finditer(line):
             closes = where.get(m.group(2), [])
             k = bisect.bisect_right(closes, end)
-            if k == len(closes):
-                break  # never closes, so not a heredoc: `$((1<<3))`
-            end = closes[k]
+            if k < len(closes):  # an opener that never closes is not a heredoc: `$((1<<3))`
+                end = closes[k]
         out.append(OPEN.sub("", line) if end > i else line)
         i = end + 1
     return out
