@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: hint when `find <symlinked dir>` (no trailing slash) returns nothing. Follows `cd DIR` in the command."""
+"""PreToolUse hook: hint when `find <symlinked dir>` (no trailing slash) returns nothing. Follows a literal `cd DIR` in the command."""
 import bisect, json, os, re, shlex, sys
 
 
@@ -27,9 +27,16 @@ def strip_heredocs(cmd):  # heredoc bodies are data, not commands
     return out
 
 
-def segments(cmd):  # yields (words, the separator that ended them); `$(` opens a scope like `(`
-    lines = strip_heredocs(cmd)
-    text = re.sub(r"\$\(", " ( ", "\n ; ".join(lines)).replace("`", " ; ")
+QUOTED = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""", re.S)
+MASK, UNMASK = str.maketrans("()`", "\x01\x02\x04"), str.maketrans("\x01\x02\x04", "()`")
+SUB = "\x03"  # stands for what $( ) or ` ` prints: not known here
+
+
+def segments(cmd):  # yields (words, the separator that ended them); $( ) and ` ` are scopes like ( )
+    text = "\n ; ".join(strip_heredocs(cmd))
+    text = QUOTED.sub(lambda m: m.group(0).translate(MASK), text)  # a quoted or escaped ( ) ` is text
+    ticks = text.replace("$(", f" {SUB} ( ").split("`")
+    text = ticks[0] + "".join((f" {SUB} ( " if n % 2 else " ) ") + p for n, p in enumerate(ticks[1:], 1))
     lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
     lex.whitespace_split = True
     seg = []
@@ -38,7 +45,7 @@ def segments(cmd):  # yields (words, the separator that ended them); `$(` opens 
             yield seg, t
             seg = []
         else:
-            seg.append(t)
+            seg.append(t.translate(UNMASK))
     yield seg, ""
 
 
@@ -54,10 +61,11 @@ def check(cmd, cwd=""):
                 stack.append(cwd)
             elif ch == ")" and stack:
                 cwd = stack.pop()
+        lone = "|" in sep.replace("||", "") or re.search("[|&]", nxt.replace("||", "").replace("&&", ""))
         sep = nxt
         if seg[:1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
             d = [t for t in seg[1:] if not t.startswith("-")]
-            if d or len(seg) == 1:
+            if (d or len(seg) == 1) and not lone:  # in a pipe or before `&` it runs in a subshell
                 cwd = os.path.join(cwd, expand(d[0] if d else "~"))
             continue
         for i, t in enumerate(seg[1:-1], 1):  # recurse into `bash -c '...'`

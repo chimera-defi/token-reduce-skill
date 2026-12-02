@@ -13,6 +13,7 @@ echo 'readme: the quokka marker' > "$R/README.md"; echo 'send timers' > "$R/docs
 for d in agent-memory secrets x-holdout; do echo 'send_message timers quokka' > "$H/workspace/$d/n.md"; done
 git -C "$R" init -q && git -C "$R" add -A
 ln -s "$H/real" "$H/linkdir"
+ln -s "$H/real" "$H/p (1)"
 B="$T/bin"; mkdir "$B"; for n in paths snippet adaptive; do ln -s "$S/token-reduce.sh" "$B/token-reduce-$n.sh"; done
 ln -s "$S/token-reduce.sh" "$B/mystery"
 run() { (cd "$R" && HOME="$H" "$@"); }
@@ -118,7 +119,17 @@ chk "hook cd in a subshell does not leak (silent)" test -z "$(bash_cwd "$H/real"
 chk "hook cd in a subshell does not leak (hint)" grep -q additionalContext <<<"$(bash_cwd "$H" '(cd real && ls); find linkdir')"
 chk "hook cd inside \$( ) does not leak" grep -q additionalContext <<<"$(bash_cwd "$H" 'x=$(cd real && pwd); find linkdir')"
 chk "hook cd then find inside \$( ) hints" grep -q additionalContext <<<"$(bash_cwd / "cd $H; f=\$(find linkdir -name x | head -1)")"
-chk "hook cd - is left alone" grep -q additionalContext <<<"$(bash_cwd "$H" 'cd - ; find linkdir')"
+chk "hook cd - is left alone" test -z "$(bash_cwd "$H/real" 'cd - ; find linkdir')"
+chk "hook cd -P and cd -- take the folder" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_cwd / "cd -P $H && find linkdir")" "$(bash_cwd / "cd -- $H && find linkdir")"
+chk "hook cd \$( ) is an unknown folder, not home" test -z "$(bash_cwd "$H/real" 'cd $(pwd) && find linkdir')"
+chk "hook cd backticks is an unknown folder, not home" test -z "$(bash_cwd "$H/real" 'cd `pwd` && find linkdir')"
+chk "hook cd inside backticks does not leak" test -z "$(bash_cwd "$H/real" 'echo `cd '"$H"'`; find linkdir')"
+chk "hook quoted ( is not a scope" test -z "$(bash_cwd "$H/real" '(cd '"$H"'; echo \"(\"); find linkdir')"
+chk "hook escaped ( is not a scope" test -z "$(bash_cwd "$H/real" '(cd '"$H"'; echo \\(); find linkdir')"
+chk "hook cd in a pipe does not take effect" test -z "$(bash_cwd "$H/real" "cd $H | true; find linkdir")"
+chk "hook cd before & does not take effect" test -z "$(bash_cwd "$H/real" "cd $H & wait; find linkdir")"
+chk "hook cd after && and || still takes effect" grep -q additionalContext <<<"$(bash_cwd "$H/real" "true && cd $H || exit; find linkdir")"
+chk "hook quoted path with brackets still hints" grep -q additionalContext <<<"$(bash_cwd "$H" 'find \"p (1)\" -name x')"
 python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"echo " + "1 find " * 2800 + "~/linkdir"}}, sys.stdout)' > "$T/words.json"
 chk "hook 2,800 number-find pairs bounded and silent" bash -c 'out="$(HOME="$1" timeout 2 python3 "$2" < "$3")"; [[ $? == 0 && -z $out ]]' _ "$H" "$S/symlink-find-hint.py" "$T/words.json"
 chk "hook heredoc body silent" test -z "$(bash_in "cat <<E\\nfind $H/linkdir x\\nE")"
