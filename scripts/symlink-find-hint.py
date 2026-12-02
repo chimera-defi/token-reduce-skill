@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: hint when `find <symlinked dir>` (no trailing slash) returns nothing."""
+"""PreToolUse hook: hint when `find <symlinked dir>` (no trailing slash) returns nothing. Follows `cd DIR` in the command."""
 import bisect, json, os, re, shlex, sys
 
 
@@ -27,18 +27,19 @@ def strip_heredocs(cmd):  # heredoc bodies are data, not commands
     return out
 
 
-def segments(cmd):
+def segments(cmd):  # yields (words, the separator that ended them); `$(` opens a scope like `(`
     lines = strip_heredocs(cmd)
-    lex = shlex.shlex(re.sub(r"\$\(|`", " ; ", "\n ; ".join(lines)), posix=True, punctuation_chars=";&|()")
+    text = re.sub(r"\$\(", " ( ", "\n ; ".join(lines)).replace("`", " ; ")
+    lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
     lex.whitespace_split = True
     seg = []
     for t in lex:
         if set(t) <= set(";&|()"):
-            yield seg
+            yield seg, t
             seg = []
         else:
             seg.append(t)
-    yield seg
+    yield seg, ""
 
 
 LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "timeout")
@@ -46,7 +47,19 @@ LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "time
 
 def check(cmd, cwd=""):
     cmd = re.sub(r"^\s*rtk\s+(proxy\s+)?", "", cmd)
-    for seg in segments(cmd):
+    stack, sep = [], ""
+    for seg, nxt in segments(cmd):
+        for ch in sep:  # a `cd` inside ( ... ) or $( ... ) ends with it
+            if ch == "(":
+                stack.append(cwd)
+            elif ch == ")" and stack:
+                cwd = stack.pop()
+        sep = nxt
+        if seg[:1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
+            d = [t for t in seg[1:] if not t.startswith("-")]
+            if d or len(seg) == 1:
+                cwd = os.path.join(cwd, expand(d[0] if d else "~"))
+            continue
         for i, t in enumerate(seg[1:-1], 1):  # recurse into `bash -c '...'`
             if t == "-c" and os.path.basename(seg[i - 1]) in ("bash", "sh", "zsh"):
                 inner = check(seg[i + 1], cwd)
