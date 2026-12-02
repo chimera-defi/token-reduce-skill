@@ -45,11 +45,11 @@ Three weeks of one fleet's agent transcripts (2026-11-09 to 11-30, about 125k to
 
 ## Other levers tried (2026-12-02)
 
-Paired runs with hidden pass checks on tasks cut from this repo. Raw numbers, rules and limits are on [issue 132](https://github.com/chimera-defi/token-reduce-skill/issues/132). "Cost" is tokens at public list prices, not plan quota. One repo, model-written tasks, two repetitions: candidates, not confirmed savings.
+Paired runs with hidden pass checks on tasks cut from this repo. Raw numbers, rules and limits are on [issue 132](https://github.com/chimera-defi/token-reduce-skill/issues/132). "Cost" is tokens at public list prices, not plan quota; terra is priced at its standard tier although it ran on the priority tier. One repo, model-written tasks, one or two runs per task: candidates, not confirmed savings.
 
-- **Cheaper model for bounded tasks** (43 tasks, run twice): Claude Sonnet 5.5 medium, the control, passed 80 of 86. Claude Haiku 5.5 high passed 82 at 20% of the cost per pass and 2.5 times the seconds. Codex gpt-6.1-terra low passed 83 at 26% of the cost and the same seconds.
-- **Routing** (same runs, recombined): terra first and Sonnet only when the check fails passed 86 of 86 at 30% of the all-Sonnet cost. Routing by size or difficulty label did not help.
-- **Budget warning on long sessions** (12 chains of 24 parts, warned against silent): median cost change -9.6%, 274 against 278 of 288 parts passed. Short of the 10% set beforehand; not built into this repo.
+- **Cheaper model for bounded tasks** (43 tasks, run twice): Claude Sonnet 5.5 medium, the control, passed 80 of 86. Claude Haiku 5.5 high passed 82 at 20% of the cost per pass and 2.5 times the seconds. Codex gpt-6.1-terra low passed 83 at 26% of the cost per pass and about the same seconds per pass (34 against 36).
+- **Routing** (same runs, recombined): terra first and Sonnet only when the check fails passed 86 of 86 at 30% of the all-Sonnet cost per pass. Routing by size or difficulty label did not help.
+- **Budget warning on long sessions** (12 chains of 24 parts, one pair each, warned against silent): median cost change -9.6%, 274 against 278 of 288 parts passed. Short of the 10% set beforehand; not built into this repo.
 - **Code Mode on long sessions** (the same 12 chains, Code Mode against normal): median cost change +4.9%, lower in 4 of 12, 273 against 276 of 288 parts passed. Cut, as it was for bounded tasks on 12-01 (26 pairs, -3.1%).
 
 None of this changed the code here: the levers are choices for whoever dispatches the work.
