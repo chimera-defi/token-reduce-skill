@@ -14,6 +14,7 @@ for d in agent-memory secrets x-holdout; do echo 'send_message timers quokka' > 
 git -C "$R" init -q && git -C "$R" add -A
 ln -s "$H/real" "$H/linkdir"
 ln -s "$H/real" "$H/p (1)"
+mkdir "$H/real/deep"; ln -s "$H/real/deep" "$H/far"
 B="$T/bin"; mkdir "$B"; for n in paths snippet adaptive; do ln -s "$S/token-reduce.sh" "$B/token-reduce-$n.sh"; done
 ln -s "$S/token-reduce.sh" "$B/mystery"
 run() { (cd "$R" && HOME="$H" "$@"); }
@@ -129,6 +130,10 @@ chk "hook escaped ( is not a scope" test -z "$(bash_cwd "$H/real" '(cd '"$H"'; e
 chk "hook cd in a pipe does not take effect" test -z "$(bash_cwd "$H/real" "cd $H | true; find linkdir")"
 chk "hook cd before & does not take effect" test -z "$(bash_cwd "$H/real" "cd $H & wait; find linkdir")"
 chk "hook cd after && and || still takes effect" grep -q additionalContext <<<"$(bash_cwd "$H/real" "true && cd $H || exit; find linkdir")"
+chk "hook cd with 2>&1 or &> still takes effect" bash -c '[[ -z $1 && -z $2 ]]' _ "$(bash_cwd "$H" 'cd real >/dev/null 2>&1 && find linkdir')" "$(bash_cwd "$H" 'cd real &>/dev/null; find linkdir')"
+chk "hook apostrophe in a comment does not hide the end of a subshell" test -z "$(bash_cwd "$H/real" "(cd $H # don't leak\\n ls)\\nfind linkdir -name '*.x'")"
+chk "hook # inside a word is not a comment" grep -q additionalContext <<<"$(bash_cwd "$H" 'echo a#b; find linkdir')"
+chk "hook cd far/.. goes back the way it came" grep -q additionalContext <<<"$(bash_cwd "$H" 'cd far/.. && find linkdir')"
 chk "hook quoted path with brackets still hints" grep -q additionalContext <<<"$(bash_cwd "$H" 'find \"p (1)\" -name x')"
 python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"echo " + "1 find " * 2800 + "~/linkdir"}}, sys.stdout)' > "$T/words.json"
 chk "hook 2,800 number-find pairs bounded and silent" bash -c 'out="$(HOME="$1" timeout 2 python3 "$2" < "$3")"; [[ $? == 0 && -z $out ]]' _ "$H" "$S/symlink-find-hint.py" "$T/words.json"
