@@ -6,7 +6,7 @@ Small helpers that keep agents from scanning whole repos to find one file.
 |---|---|
 | `scripts/token-reduce.sh` | `paths` / `snippet`: ranked candidate files for a few query words (rg only) |
 | `scripts/token-reduce-{paths,snippet,adaptive}.sh` | symlinks; the name picks the verb (`adaptive` = `paths`) |
-| `scripts/symlink-find-hint.py` | Claude Code PreToolUse hook: warns that `find` does not descend a symlinked start dir without a trailing slash |
+| `scripts/symlink-find-hint.py` | Claude Code PreToolUse hook: warns that `find` does not descend a symlinked start dir without a trailing slash; follows a literal `cd DIR` in the same command |
 | `scripts/deploy.sh` | shows diffs (default) or installs (`--apply`) the hook copy and the `~/.local/bin` wrappers |
 | `SKILL.md` | the skill text agents see |
 
@@ -42,6 +42,14 @@ Three weeks of one fleet's agent transcripts (2026-11-09 to 11-30, about 125k to
 - Withdrawn on 2026-12-01 after an audit: an earlier line here said a returned path was opened next in 18 of 54 earlier calls (33%). That count included commands that only mentioned the helper, and it matched any returned path opened or searched within the next six tool calls.
 - The `$HOME` / `~/workspace` aggregate mode had 0 calls, so it is gone; the helper refuses there (exit 2).
 - Nothing here blocks a command. Blocking was removed earlier after false blocks, and broad scans were about 6% of tool-result text.
+
+## One more pass (2026-12-02)
+
+Each candidate had a bar written down before it was measured (one fixture brief was added later and is marked). One cleared it.
+
+- **Kept: the hint follows `cd DIR` inside the command**, so `cd proj && find assets ...` is checked from `proj` (a `cd` inside `( )`, `$( )` or backticks ends with it; a `cd` in a pipe or before `&` is ignored; after `cd $(…)` the folder is unknown, so relative paths get no hint; `pushd` and a `cd` in a branch that is not taken are not modelled, and a `cd` that fails is still counted as taken). Both versions were replayed over the 5,738 `find` commands recorded from 2026-11-09 to 12-01: 27 hints before, 35 after, none lost or changed in the replay, every call under 10 ms inside the hook (interpreter start not counted). The replay reads today's folders, so each of the 8 new hints was checked against the day of its command: 6 were on a path that was a symlink then, and in 5 of those the search could miss files (bar: at least 5).
+- **From-scratch check**, 48 headless runs on a small folder whose `assets` is a symlink holding 7 `.json` files (Haiku 5.5 high and Sonnet 5.5 medium, 4 runs per cell, old hook against old plus new). Told to run `cd proj && find assets -name '*.json' | wc -l` and then give the count: 5 of 8 answers right without the new hint (Haiku gave the printed 0 in 3 of 4 runs), 8 of 8 with it. This brief was added after the first results. With a brief that also says the first number may be wrong, both were 8 of 8; median tool calls went from 3 to 2 for Sonnet and from 3 to 4 for Haiku (pooled 3 to 2). Asked freely, no model wrote the trap form (8 of 8 both). One fixture, small n; the runs used the first version of the change, and the reviewed version prints the same hint for the fixture command.
+- **Not built**: a hint for transcript scans that skip compressed files (read by hand, the skipped files mattered in 17 of 30 scans, below the 90% bar); better ranking in the path helper (of 57 replayed search chains at most 34 could reach the top 20, because 23 targets share no word with the query); a hint for failed tool calls (no single cause was large enough to decide with a hint).
 
 ## Other levers tried (2026-12-02)
 

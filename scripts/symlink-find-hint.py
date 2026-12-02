@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: hint when `find <symlinked dir>` (no trailing slash) returns nothing."""
+"""PreToolUse hook: hint when `find <symlinked dir>` (no trailing slash) returns nothing. Follows a literal `cd DIR` in the command."""
 import bisect, json, os, re, shlex, sys
 
 
@@ -27,18 +27,30 @@ def strip_heredocs(cmd):  # heredoc bodies are data, not commands
     return out
 
 
-def segments(cmd):
-    lines = strip_heredocs(cmd)
-    lex = shlex.shlex(re.sub(r"\$\(|`", " ; ", "\n ; ".join(lines)), posix=True, punctuation_chars=";&|()")
-    lex.whitespace_split = True
+TEXT = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*|[<>]&|&>""", re.S)
+MASK, UNMASK = str.maketrans("()`", "\x01\x02\x04"), str.maketrans("\x01\x02\x04", "()`")
+SUB = "\x03"  # stands for what $( ) or ` ` prints: not known here
+
+
+def plain(m):  # a quoted or escaped ( ) ` is text; a comment goes; the & of 2>&1 or &> separates nothing
+    s = m.group(0)
+    return "" if s[0] == "#" else s.replace("&", "") if s[0] in "<>&" else s.translate(MASK)
+
+
+def segments(cmd):  # yields (words, the separator that ended them); $( ) and ` ` are scopes like ( )
+    text = "\n ; ".join(strip_heredocs(cmd))
+    ticks = TEXT.sub(plain, text).replace("$(", f" {SUB} ( ").split("`")
+    text = ticks[0] + "".join((f" {SUB} ( " if n % 2 else " ) ") + p for n, p in enumerate(ticks[1:], 1))
+    lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
+    lex.whitespace_split, lex.commenters = True, ""
     seg = []
     for t in lex:
         if set(t) <= set(";&|()"):
-            yield seg
+            yield seg, t
             seg = []
         else:
-            seg.append(t)
-    yield seg
+            seg.append(t.translate(UNMASK))
+    yield seg, ""
 
 
 LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "timeout")
@@ -46,7 +58,22 @@ LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "time
 
 def check(cmd, cwd=""):
     cmd = re.sub(r"^\s*rtk\s+(proxy\s+)?", "", cmd)
-    for seg in segments(cmd):
+    stack, sep = [], ""
+    for seg, nxt in segments(cmd):
+        for ch in sep:  # a `cd` inside ( ... ) or $( ... ) ends with it
+            if ch == "(":
+                stack.append(cwd)
+            elif ch == ")" and stack:
+                cwd = stack.pop()
+        lone = "|" in sep.replace("||", "") or re.search("[|&]", nxt.replace("||", "").replace("&&", ""))
+        sep = nxt
+        if seg[:1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
+            d = [t for t in seg[1:] if not t.startswith("-")]
+            if (d or len(seg) == 1) and not lone:  # in a pipe or before `&` it runs in a subshell
+                cwd = os.path.join(cwd, expand(d[0] if d else "~"))
+                if "$" not in cwd and SUB not in cwd:  # an unknown folder stays unknown
+                    cwd = os.path.normpath(cwd)  # `..` as bash cd reads it
+            continue
         for i, t in enumerate(seg[1:-1], 1):  # recurse into `bash -c '...'`
             if t == "-c" and os.path.basename(seg[i - 1]) in ("bash", "sh", "zsh"):
                 inner = check(seg[i + 1], cwd)
