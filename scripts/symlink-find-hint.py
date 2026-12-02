@@ -70,7 +70,9 @@ def check(cmd, cwd=""):
         if seg[:1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
             d = [t for t in seg[1:] if not t.startswith("-")]
             if (d or len(seg) == 1) and not lone:  # in a pipe or before `&` it runs in a subshell
-                cwd = os.path.normpath(os.path.join(cwd, expand(d[0] if d else "~")))  # `..` as bash cd reads it
+                cwd = os.path.join(cwd, expand(d[0] if d else "~"))
+                if "$" not in cwd and SUB not in cwd:  # an unknown folder stays unknown
+                    cwd = os.path.normpath(cwd)  # `..` as bash cd reads it
             continue
         for i, t in enumerate(seg[1:-1], 1):  # recurse into `bash -c '...'`
             if t == "-c" and os.path.basename(seg[i - 1]) in ("bash", "sh", "zsh"):
