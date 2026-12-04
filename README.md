@@ -71,4 +71,4 @@ None of this changed the code here: the levers are choices for whoever dispatche
 
 ## History
 
-Until 2026-11-08 this repo also held a qmd backend, an MCP server, telemetry, benchmarks and many hook rules (about 33k lines, 18k of it code). Usage evidence and the reasons each part was dropped: `SHRINK-PLAN.md` and `SHRINK-REPORT.md`. The old code is at commit `b3f1f89`.
+Until 2026-11-08 this repo also held a qmd backend, an MCP server, telemetry, benchmarks and many hook rules (about 33k lines, 18k of it code). Usage evidence and the reasons each part was dropped are in `SHRINK-PLAN.md` and `SHRINK-REPORT.md`, which were removed from the tree afterwards; read them with `git show 4c0b30d^:SHRINK-REPORT.md`. The old code is at commit `b3f1f89`.
