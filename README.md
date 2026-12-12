@@ -12,20 +12,24 @@ Small helpers that keep agents from scanning whole repos to find one file.
 
 ## Install / deploy
 
+Run from the checkout root with Bash, ripgrep (`rg`), Git and GNU coreutils installed. The Claude Code hook also needs Python 3.
+
 ```bash
-ln -s "$PWD" ~/.claude/skills/token-reduce      # once; Codex: ~/.codex/skills/token-reduce
-scripts/deploy.sh            # review the diffs
-scripts/deploy.sh --apply    # backs up what it replaces to ~/backups/token-reduce-<date>/
+skills="$HOME/.claude/skills"  # for Codex use "$HOME/.codex/skills"
+mkdir -p "$skills"
+ln -sT "$PWD" "$skills/token-reduce"  # once
+SKILL_ROOT="$PWD" scripts/deploy.sh  # review the diffs
+SKILL_ROOT="$PWD" scripts/deploy.sh --apply  # backs up replacements to ~/backups/token-reduce-<date>/
 ```
 
-Then wire the hook once in `~/.claude/settings.json`:
+The deploy script installs wrappers in `~/.local/bin` and copies the Claude Code hook. Ensure the bin directory is on `PATH`. For Claude Code, add this entry to the `hooks.PreToolUse` array in `~/.claude/settings.json`:
 
 ```json
 {"matcher": "Bash", "hooks": [{"type": "command",
   "command": "timeout 5 /usr/bin/python3 ~/.claude/hooks/token-reduce/symlink-find-hint.py 2>/dev/null; exit 0"}]}
 ```
 
-On the live host `~/.claude/skills/token-reduce` points at `.worktrees/main`, a detached checkout. After a merge, run `git -C .worktrees/main checkout --detach origin/main`, then `scripts/deploy.sh --apply`. Running sessions keep their hook config until they restart.
+If the skill link points at a detached worktree, update that worktree and run both deploy commands from it. Restart running Claude Code sessions to pick up hook configuration changes.
 
 ## Test
 
@@ -71,4 +75,4 @@ None of this changed the code here: the levers are choices for whoever dispatche
 
 ## History
 
-Until 2026-11-08 this repo also held a qmd backend, an MCP server, telemetry, benchmarks and many hook rules (about 33k lines, 18k of it code). Usage evidence and the reasons each part was dropped are in `SHRINK-PLAN.md` and `SHRINK-REPORT.md`, which were removed from the tree afterwards; read them with `git show 4c0b30d^:SHRINK-REPORT.md`. The old code is at commit `b3f1f89`.
+Until 2026-11-08 this repo also held a qmd backend, an MCP server, telemetry, benchmarks and many hook rules (about 33k lines, 18k of it code). Read the removed plan and report with `git show 4c0b30d^:SHRINK-PLAN.md` and `git show 4c0b30d^:SHRINK-REPORT.md`. The last commit before the rewrite was `ef31569`.
