@@ -40,7 +40,8 @@ for i in "${!srcs[@]}"; do
       mkdir -p "$HOME/backups" || { echo 'deploy: could not create the backup folder' >&2; exit 1; }
       bak="$(mktemp -d "$HOME/backups/token-reduce-$(date +%Y%m%d-%H%M%S)-XXXXXX")" || { echo 'deploy: could not create a backup folder' >&2; exit 1; }
     fi
-    cp -p "$dst" "$bak/$(basename "$dst")" || { echo "deploy: could not back up $dst" >&2; exit 1; }
+    bflag=-p; [[ -L $dst && ! -e $dst ]] && bflag=-pP
+    cp $bflag "$dst" "$bak/$(basename "$dst")" || { echo "deploy: could not back up $dst" >&2; exit 1; }
   fi
   dir="$(dirname "$dst")"
   mkdir -p "$dir" || { echo "deploy: could not create $dir" >&2; exit 1; }
