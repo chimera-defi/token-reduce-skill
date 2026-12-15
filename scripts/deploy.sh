@@ -5,9 +5,11 @@ set -eu
 mode="${1:---dry-run}"
 case "$mode" in --dry-run|--apply) ;; *) echo "usage: $0 [--dry-run|--apply]" >&2; exit 2 ;; esac
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-skill="${SKILL_ROOT:-$(readlink -f "$HOME/.claude/skills/token-reduce")}"
-bak="$HOME/backups/token-reduce-$(date +%Y%m%d-%H%M%S)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+skill="${SKILL_ROOT:-$(readlink -f "$HOME/.claude/skills/token-reduce" 2>/dev/null || true)}"
+[[ -n $skill && -d $skill ]] || { echo "deploy: skill folder not found: ${skill:-$HOME/.claude/skills/token-reduce}" >&2; exit 1; }
+bak=""
+tmp="$(mktemp -d)" || { echo 'deploy: could not create a temp folder' >&2; exit 1; }
+trap 'rm -rf "$tmp"' EXIT
 srcs=("$here/symlink-find-hint.py")
 dsts=("$HOME/.claude/hooks/token-reduce/symlink-find-hint.py")
 for n in paths snippet adaptive; do
@@ -28,8 +30,26 @@ for i in "${!srcs[@]}"; do
   src="${srcs[$i]}"; dst="${dsts[$i]}"
   if [[ -f $dst && -x $dst ]] && cmp -s "$src" "$dst"; then continue; fi
   if [[ $mode == --dry-run ]]; then
+    if [[ -f $dst ]] && cmp -s "$src" "$dst"; then
+      echo "== $dst (not executable)"; continue
+    fi
     echo "== $dst"; diff -u "$([[ -f $dst ]] && echo "$dst" || echo /dev/null)" "$src" || true; continue
   fi
-  if [[ -e $dst ]]; then mkdir -p "$bak"; cp -p "$dst" "$bak/$(basename "$dst")"; fi
-  mkdir -p "$(dirname "$dst")"; rm -f "$dst"; cp "$src" "$dst"; chmod +x "$dst"; echo "installed $dst"
+  if [[ -e $dst || -L $dst ]]; then
+    if [[ -z $bak ]]; then
+      mkdir -p "$HOME/backups" || { echo 'deploy: could not create the backup folder' >&2; exit 1; }
+      bak="$(mktemp -d "$HOME/backups/token-reduce-$(date +%Y%m%d-%H%M%S)-XXXXXX")" || { echo 'deploy: could not create a backup folder' >&2; exit 1; }
+    fi
+    cp -p "$dst" "$bak/$(basename "$dst")" || { echo "deploy: could not back up $dst" >&2; exit 1; }
+  fi
+  dir="$(dirname "$dst")"
+  mkdir -p "$dir" || { echo "deploy: could not create $dir" >&2; exit 1; }
+  t="$(mktemp "$dir/.token-reduce.XXXXXX")" || { echo "deploy: could not create a temp file in $dir" >&2; exit 1; }
+  if ! cp "$src" "$t" || ! chmod 755 "$t"; then
+    rm -f "$t"; echo "deploy: could not install $dst" >&2; exit 1
+  fi
+  if ! mv -f "$t" "$dst"; then
+    rm -f "$t"; echo "deploy: could not install $dst" >&2; exit 1
+  fi
+  echo "installed $dst"
 done
