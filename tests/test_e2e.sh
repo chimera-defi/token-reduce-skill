@@ -74,7 +74,7 @@ fake cut quokka; chk "search timeout is not 'No results'" bash -c '[[ $1 == 1 &&
 fake late quokka; chk "timeout with results lists them and warns" bash -c '[[ $1 == 0 && $2 == *./README.md* ]] && grep -q "may be incomplete" "$3"' _ "$rc" "$out" "$T/err"
 fake err quokka; chk "rg error is not 'No results'" bash -c '[[ $1 == 1 && -z $2 ]] && grep -q "rg reported an error" "$3"' _ "$rc" "$out" "$T/err"
 G="$T/frg"; mkdir -p "$G/bin"
-printf '#!/bin/sh\nn=$(cat "%s/count" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "%s/count"\n[ "$n" -le 1 ] && exec %q "$@"\n%q "$@"; exit 124\n' "$G" "$G" "$(command -v rg)" "$(command -v rg)" > "$G/bin/rg"; chmod +x "$G/bin/rg"
+printf '#!/bin/sh\ncase " $* " in *" -n "*) %q "$@"; exit 124 ;; esac\nexec %q "$@"\n' "$(command -v rg)" "$(command -v rg)" > "$G/bin/rg"; chmod +x "$G/bin/rg"
 out="$(cd "$R" && PATH="$G/bin:$PATH" HOME="$H" "$B/token-reduce-snippet.sh" quokka 2>"$T/err")"; rc=$?
 chk "snippet hit search timeout warns" bash -c '[[ $1 == 0 && $2 == *./README.md* ]] && grep -q "search timed out" "$3"' _ "$rc" "$out" "$T/err"
 : > "$R/unreadable.md"; chmod 000 "$R/unreadable.md"; out="$(run "$B/token-reduce-paths.sh" quokka 2>"$T/err")"; rc=$?; chmod 644 "$R/unreadable.md"; rm "$R/unreadable.md"
@@ -119,6 +119,10 @@ python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"comman
 chk "hook backslash-quoted heredoc silent" test -z "$(HOME="$H" python3 "$S/symlink-find-hint.py" < "$T/bs.json")"
 python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"cat <<E\\OF\nfind ~/linkdir\nEOF"}}, sys.stdout)' > "$T/bs2.json"
 chk "hook partly backslash-quoted heredoc stays silent" test -z "$(HOME="$H" python3 "$S/symlink-find-hint.py" < "$T/bs2.json")"
+chk "hook quoted << with a later matching line still hints" grep -q additionalContext <<<"$(bash_in 'echo \"a << b\"\nfind '"$H"'/linkdir -name x\nb')"
+chk "hook quoted heredoc text does not swallow a later find" grep -q additionalContext <<<"$(bash_in 'echo \"cat <<EOF\"\nfind '"$H"'/linkdir -name x\nEOF')"
+chk "hook arithmetic shift does not swallow a later find" grep -q additionalContext <<<"$(bash_in 'echo $((1<<3))\nfind '"$H"'/linkdir -name x\n3')"
+chk "hook comment << does not swallow a later find" grep -q additionalContext <<<"$(bash_in 'echo x # <<EOF\nfind '"$H"'/linkdir\nEOF')"
 chk "hook here-string is not a heredoc" grep -q additionalContext <<<"$(bash_in "cat <<<word\\nfind $H/linkdir\\nword")"
 chk "hook grep -A N find silent" test -z "$(bash_in "# note\\ngrep -R -A 3 find $H/linkdir")"
 chk "hook quoted << with no closing line opens nothing" grep -q additionalContext <<<"$(bash_in 'echo \"a << b\"\nfind ~/linkdir')"
@@ -129,8 +133,18 @@ chk "hook heredoc after an unclosed << on the same line silent" test -z "$(bash_
 chk "hook find between two heredoc bodies silent" test -z "$(bash_in 'cat <<A <<B\nx\nA\nfind ~/linkdir\nB')"
 chk "hook heredoc after a quoted << silent" test -z "$(bash_in 'echo \"a << b\"\ncat <<EOF\nfind ~/linkdir\nEOF')"
 chk "hook closed first of two heredocs silent" test -z "$(bash_in 'cat <<A <<B\nfind ~/linkdir\nA\nx')"
+chk "hook space-padded heredoc delimiter line does not close it" test -z "$(bash_in 'cat <<EOF\n EOF\nfind '"$H"'/linkdir\nEOF')"
+chk "hook trailing-space heredoc delimiter line does not close it" test -z "$(bash_in 'cat <<EOF\nEOF \nfind '"$H"'/linkdir\nEOF')"
+chk "hook tab-indented line does not close a plain heredoc" test -z "$(bash_in 'cat <<EOF\n\tEOF\nfind '"$H"'/linkdir\nEOF')"
+chk "hook <<- closes on a tab-indented delimiter" grep -q additionalContext <<<"$(bash_in 'cat <<-EOF\n\tfind '"$H"'/linkdir\n\tEOF\nfind '"$H"'/linkdir')"
+chk "hook quoted heredoc delimiter with a space stays silent" test -z "$(bash_in "cat <<'E F'\nfind $H/linkdir\nE F")"
+chk "hook partly quoted heredoc delimiter stays silent" test -z "$(bash_in "cat <<E'OF'\nfind $H/linkdir\nEOF")"
+chk "hook double-quoted heredoc backslash before space is literal" test -z "$(bash_in 'cat <<\"E\\ F\"\nfind '"$H"'/linkdir\nE\\ F')"
 chk "hook wrapper path and number" grep -q additionalContext <<<"$(bash_in '/usr/bin/timeout 3 find ~/linkdir')"
 chk "hook command -v find silent" test -z "$(bash_in 'command -v find ~/linkdir')"
+chk "hook find after = in an option/argument is silent" bash -c '[[ -z $1 && -z $2 ]]' _ "$(bash_in 'grep --include=*.py find ~/linkdir')" "$(bash_in 'echo foo=bar find ~/linkdir')"
+chk "hook env assignment before find still hints" grep -q additionalContext <<<"$(bash_in "FOO=1 find $H/linkdir")"
+chk "hook env wrapper assignment before find still hints" grep -q additionalContext <<<"$(bash_in "env FOO=1 find $H/linkdir")"
 chk "hook find -P still hints" grep -q additionalContext <<<"$(bash_in 'find -P ~/linkdir -name x')"
 bash_cwd() { printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"%s"}}' "$1" "$2" | (cd / && hook); }
 chk "hook relative path uses the call's cwd" grep -q additionalContext <<<"$(bash_cwd "$H" 'find linkdir -name x')"
@@ -169,9 +183,6 @@ chk "hook quoted path with brackets still hints" grep -q additionalContext <<<"$
 python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"echo " + "1 find " * 2800 + "~/linkdir"}}, sys.stdout)' > "$T/words.json"
 chk "hook 2,800 number-find pairs bounded and silent" bash -c 'out="$(HOME="$1" timeout 2 python3 "$2" < "$3")"; [[ $? == 0 && -z $out ]]' _ "$H" "$S/symlink-find-hint.py" "$T/words.json"
 chk "hook heredoc body silent" test -z "$(bash_in "cat <<E\\nfind $H/linkdir x\\nE")"
-chk "hook quoted << with a later matching line still hints" grep -q additionalContext <<<"$(bash_in 'echo \"a << b\"\nfind '"$H"'/linkdir -name x\nb')"
-chk "hook quoted heredoc text does not swallow a later find" grep -q additionalContext <<<"$(bash_in 'echo \"cat <<EOF\"\nfind '"$H"'/linkdir -name x\nEOF')"
-chk "hook arithmetic shift does not swallow a later find" grep -q additionalContext <<<"$(bash_in 'echo $((1<<3))\nfind '"$H"'/linkdir -name x\n3')"
 chk "piped stdin still searches repo" grep -q "./README.md" <<<"$(cd "$R" && echo zzz | HOME="$H" "$B/token-reduce-paths.sh" quokka)"
 echo 'garbage{' | hook >"$T/g.out"; chk "hook garbage rc0 silent" test $? -eq 0 -a ! -s "$T/g.out"
 
@@ -193,6 +204,10 @@ for f in .local/bin/token-reduce-paths .local/bin/token-reduce-adaptive .local/b
   chk "deploy installed $f" test -x "$D/$f"
 done
 chk "deploy wrapper content" grep -q "$D/skill/scripts/token-reduce-paths.sh" "$D/.local/bin/token-reduce-paths"
+XH="$T/xhome"; SKILL_ROOT="$D/skill" HOME="$XH" bash "$S/deploy.sh" --apply >/dev/null
+chmod -x "$XH/.local/bin/token-reduce-paths"
+SKILL_ROOT="$D/skill" HOME="$XH" bash "$S/deploy.sh" --apply >/dev/null
+chk "deploy restores executable bit on identical file" test -x "$XH/.local/bin/token-reduce-paths"
 chk "deploy 2nd dry-run no diff" test -z "$(SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --dry-run)"
 E="$T/dryhome"; mkdir -p "$E/skill/scripts"; cp "$D/skill/scripts/"* "$E/skill/scripts/"
 SKILL_ROOT="$E/skill" HOME="$E" bash "$S/deploy.sh" --dry-run > "$E/out" 2>"$E/err"; rc=$?
