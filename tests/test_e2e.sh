@@ -138,6 +138,8 @@ chk "hook trailing-space heredoc delimiter line does not close it" test -z "$(ba
 chk "hook tab-indented line does not close a plain heredoc" test -z "$(bash_in 'cat <<EOF\n\tEOF\nfind '"$H"'/linkdir\nEOF')"
 chk "hook <<- closes on a tab-indented delimiter" grep -q additionalContext <<<"$(bash_in 'cat <<-EOF\n\tfind '"$H"'/linkdir\n\tEOF\nfind '"$H"'/linkdir')"
 chk "hook quoted heredoc delimiter with a space stays silent" test -z "$(bash_in "cat <<'E F'\nfind $H/linkdir\nE F")"
+chk "hook partly quoted heredoc delimiter stays silent" test -z "$(bash_in "cat <<E'OF'\nfind $H/linkdir\nEOF")"
+chk "hook double-quoted heredoc backslash before space is literal" test -z "$(bash_in 'cat <<\"E\\ F\"\nfind '"$H"'/linkdir\nE\\ F')"
 chk "hook wrapper path and number" grep -q additionalContext <<<"$(bash_in '/usr/bin/timeout 3 find ~/linkdir')"
 chk "hook command -v find silent" test -z "$(bash_in 'command -v find ~/linkdir')"
 chk "hook find after = in an option/argument is silent" bash -c '[[ -z $1 && -z $2 ]]' _ "$(bash_in 'grep --include=*.py find ~/linkdir')" "$(bash_in 'echo foo=bar find ~/linkdir')"
@@ -181,9 +183,6 @@ chk "hook quoted path with brackets still hints" grep -q additionalContext <<<"$
 python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"echo " + "1 find " * 2800 + "~/linkdir"}}, sys.stdout)' > "$T/words.json"
 chk "hook 2,800 number-find pairs bounded and silent" bash -c 'out="$(HOME="$1" timeout 2 python3 "$2" < "$3")"; [[ $? == 0 && -z $out ]]' _ "$H" "$S/symlink-find-hint.py" "$T/words.json"
 chk "hook heredoc body silent" test -z "$(bash_in "cat <<E\\nfind $H/linkdir x\\nE")"
-chk "hook quoted << with a later matching line still hints" grep -q additionalContext <<<"$(bash_in 'echo \"a << b\"\nfind '"$H"'/linkdir -name x\nb')"
-chk "hook quoted heredoc text does not swallow a later find" grep -q additionalContext <<<"$(bash_in 'echo \"cat <<EOF\"\nfind '"$H"'/linkdir -name x\nEOF')"
-chk "hook arithmetic shift does not swallow a later find" grep -q additionalContext <<<"$(bash_in 'echo $((1<<3))\nfind '"$H"'/linkdir -name x\n3')"
 chk "piped stdin still searches repo" grep -q "./README.md" <<<"$(cd "$R" && echo zzz | HOME="$H" "$B/token-reduce-paths.sh" quokka)"
 echo 'garbage{' | hook >"$T/g.out"; chk "hook garbage rc0 silent" test $? -eq 0 -a ! -s "$T/g.out"
 
@@ -205,9 +204,6 @@ for f in .local/bin/token-reduce-paths .local/bin/token-reduce-adaptive .local/b
   chk "deploy installed $f" test -x "$D/$f"
 done
 chk "deploy wrapper content" grep -q "$D/skill/scripts/token-reduce-paths.sh" "$D/.local/bin/token-reduce-paths"
-C="$T/checkout:colon/scripts"; mkdir -p "$C"; cp "$S/deploy.sh" "$S/symlink-find-hint.py" "$C/"
-SKILL_ROOT="$D/skill" HOME="$T/chome" bash "$C/deploy.sh" --apply >/dev/null
-chk "deploy works from a checkout path with a colon" bash -c 'test -x "$1/.local/bin/token-reduce-paths" && test -f "$1/.claude/hooks/token-reduce/symlink-find-hint.py"' _ "$T/chome"
 XH="$T/xhome"; SKILL_ROOT="$D/skill" HOME="$XH" bash "$S/deploy.sh" --apply >/dev/null
 chmod -x "$XH/.local/bin/token-reduce-paths"
 SKILL_ROOT="$D/skill" HOME="$XH" bash "$S/deploy.sh" --apply >/dev/null

@@ -8,7 +8,51 @@ def expand(p):
     return os.path.expanduser(p)
 
 
-DELIM_BS = re.compile(r"[\w.-]+(?:\\+[\w.-]+)*")  # <<E\OF: a backslash anywhere quotes the delimiter
+def heredoc_word(line, j):  # parse a heredoc delimiter word with shell quote removal
+    n, out, start = len(line), [], j
+    while j < n:
+        c = line[j]
+        if c in " \t\n;&|()<>":
+            break
+        if c == "#" and j == start:  # a comment, not a delimiter word
+            return None, start
+        if c == "\\":
+            if j + 1 >= n:
+                return None, start
+            out.append(line[j + 1])
+            j += 2
+            continue
+        if c == "'":
+            k = line.find("'", j + 1)
+            if k < 0:
+                return None, start
+            out.append(line[j + 1:k])
+            j = k + 1
+            continue
+        if c == '"':
+            k, buf = j + 1, []
+            while k < n:
+                if line[k] == "\\" and k + 1 < n:
+                    if line[k + 1] in '$`"\\\n':
+                        buf.append(line[k + 1])
+                    else:
+                        buf.append(line[k:k + 2])
+                    k += 2
+                    continue
+                if line[k] == '"':
+                    break
+                buf.append(line[k])
+                k += 1
+            if k >= n:
+                return None, start
+            out.append("".join(buf))
+            j = k + 1
+            continue
+        out.append(c)
+        j += 1
+    if j == start or not out:
+        return None, start
+    return "".join(out), j
 
 
 def heredoc_openers(line):  # real, unquoted `<<delim` spans; not `<<<`, quoted text, or arithmetic shifts
@@ -78,32 +122,11 @@ def heredoc_openers(line):  # real, unquoted `<<delim` spans; not `<<<`, quoted 
                 j += 1
             while j < n and line[j] in " \t":
                 j += 1
-            q = line[j] if j < n and line[j] in "'\"" else ""
-            if q:  # a quoted delimiter may hold any characters, spaces included
-                k = j + 1
-                while k < n:
-                    if q == '"' and line[k] == "\\" and k + 1 < n:
-                        k += 2
-                        continue
-                    if line[k] == q:
-                        break
-                    k += 1
-                if k < n:
-                    delim = line[j + 1:k]
-                    if q == '"':
-                        delim = re.sub(r"\\(.)", r"\1", delim)
-                    spans.append((i, k + 1, delim, dash))
-                    i = k + 1
-                    continue
-            else:
-                k = j
-                if line[k:k + 1] == "\\":  # <<\EOF is the same delimiter, quoted
-                    k += 1
-                m = DELIM_BS.match(line, k)
-                if m:
-                    spans.append((i, m.end(), m.group(0).replace("\\", ""), dash))
-                    i = m.end()
-                    continue
+            delim, stop = heredoc_word(line, j)
+            if delim is not None:
+                spans.append((i, stop, delim, dash))
+                i = stop
+                continue
         i += 1
     return spans
 
