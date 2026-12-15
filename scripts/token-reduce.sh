@@ -65,7 +65,7 @@ list="$(
       # one rg pass feeds both the per-file counts and the printed hits
       timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null > "$hits"
       r=$?; [[ $r -le 1 || $st -eq 124 ]] || st=$r
-      if type -P mawk >/dev/null; then
+      if type -P mawk >/dev/null && [[ "$(printf 'a\0b\n' | mawk '{print index($0,"\0")}' 2>/dev/null)" == 2 ]]; then
         mawk '{i=index($0,"\0"); if(i) c[substr($0,1,i-1)]++}
             END {for(p in c) printf "C\t%d\t%s\n", c[p], p}' "$hits"
       else
