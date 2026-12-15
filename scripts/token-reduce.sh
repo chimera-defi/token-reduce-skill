@@ -74,6 +74,12 @@ fi
 printf '%s\n' "$list"
 if [[ $verb == snippet ]]; then
   echo
-  timeout 20 rg -n -i -F --no-messages --max-columns 200 "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null | head -n 40
+  hits="$(set -o pipefail; timeout 20 rg -n -i -F --no-messages --max-columns 200 "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null | head -n 40)"; hs=$?
+  case $hs in
+    0|141) ;;
+    124) echo 'token-reduce: snippet search timed out after 20 s; hits may be incomplete' >&2 ;;
+    *) echo 'token-reduce: snippet search failed; hits may be incomplete' >&2 ;;
+  esac
+  [[ -z $hits ]] || printf '%s\n' "$hits"
 fi
 exit 0
