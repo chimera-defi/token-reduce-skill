@@ -3,22 +3,26 @@
 set -u
 usage() { echo "usage: token-reduce-paths <words...> | token-reduce-snippet <words...>
 Lists up to 20 candidate files, 10 plus file:line hits for snippet (paths are ./rel to the repo root)."; }
-name="$(basename "$0")"
+name="$(basename "$0")"; verb=""
 case "${1:-}" in
   paths|snippet) verb="$1"; shift ;;
+  -h|--help) usage; exit 0 ;;
   *) case "$name" in
+       token-reduce|token-reduce.sh) usage >&2; exit 2 ;;
        *snippet*) verb=snippet ;;
        *paths*|*adaptive*) verb=paths ;;
        *) echo "token-reduce: '$name' was removed; use token-reduce-paths <words>" >&2; exit 2 ;;
      esac ;;
 esac
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac
+[[ -n $verb ]] || { usage >&2; exit 2; }
 [[ $# -gt 0 ]] || { usage >&2; exit 2; }
 type -P rg >/dev/null || { echo 'token-reduce: rg (ripgrep) not found' >&2; exit 3; }
 if [[ -n ${TOKEN_REDUCE_REPO_ROOT:-} && ! -d $TOKEN_REDUCE_REPO_ROOT ]]; then
   echo 'token-reduce: TOKEN_REDUCE_REPO_ROOT is not a folder' >&2; exit 2
 fi
 query="$*"
+[[ -n ${query//[[:space:]]/} ]] || { usage >&2; exit 2; }
 top=20; [[ $verb == snippet ]] && top=10
 
 stop=" find path paths repo this that only return the and for with use using script scripts file files where how "
