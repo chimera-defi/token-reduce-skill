@@ -191,8 +191,11 @@ def check(cmd, cwd=""):
                     return inner
         i, wrapped = None, False
         for n, t in enumerate(seg):  # find at command position; a number only counts after a wrapper: `timeout 5 find`
+            assign = n and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", seg[n - 1]) and all(
+                re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", seg[k]) or os.path.basename(seg[k]) in LEAD
+                for k in range(n - 1))
             if os.path.basename(t) == "find" and (
-                    n == 0 or seg[n - 1] in LEAD or "=" in seg[n - 1] or wrapped and seg[n - 1].isdigit()):
+                    n == 0 or seg[n - 1] in LEAD or assign or wrapped and seg[n - 1].isdigit()):
                 i = n
                 break
             wrapped = wrapped or os.path.basename(t) in LEAD
