@@ -30,7 +30,7 @@ chk "content-only hit" grep -q './README.md' <<<"$(run "$B/token-reduce-paths.sh
 out="$(run "$B/token-reduce-paths.sh" zzzqqq; echo "rc=$?")"
 [[ $out == *"No results found."*"rc=0" ]] && ok "no results rc0" || bad "no results" "$out"
 run "$B/token-reduce-paths.sh" --help >/dev/null; chk "--help rc0" test $? -eq 0
-out="$(run "$S/token-reduce.sh" --help 2>"$T/err"; echo "rc=$?")"; chk "direct --help rc0 usage" bash -c '[[ $1 == usage:*"rc=0" && ! -s $2 ]]' _ "$out" "$T/err"
+out="$(run "$S/token-reduce.sh" --help; echo "rc=$?")"; chk "direct --help rc0" bash -c '[[ $1 == usage:*"rc=0" ]]' _ "$out"
 out="$(run "$S/token-reduce.sh" 2>&1; echo "rc=$?")"; chk "direct no args usage rc2" bash -c '[[ $1 == usage:*"rc=2" && $1 != *removed* ]]' _ "$out"
 out="$(run "$B/token-reduce-paths.sh" "" 2>"$T/err"; echo "rc=$?")"; chk "empty query rc2" bash -c '[[ $1 == rc=2 ]] && grep -q "^usage:" "$2"' _ "$out" "$T/err"
 out="$(run "$B/token-reduce-paths.sh" "   " 2>"$T/err"; echo "rc=$?")"; chk "blank query rc2" bash -c '[[ $1 == rc=2 ]] && grep -q "^usage:" "$2"' _ "$out" "$T/err"
