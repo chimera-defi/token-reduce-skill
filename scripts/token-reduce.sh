@@ -73,15 +73,28 @@ list="$(
   {
     st=0  # 124 = a search hit the 20 s cap, 2 = rg reported an error
     timeout 20 rg --files -g '!artifacts/token-reduction/**' 2>/dev/null \
-      | TR_Q="${query,,}" awk -v ws="${words[*]}" 'BEGIN{n=split(ws,w," "); if(!n){w[1]=ENVIRON["TR_Q"];n=1}}
-          {p=tolower($0); s=0; for(i=1;i<=n;i++) if(index(p,w[i])) s++; if(s) printf "P\t%d\t%s\n", s, $0}'
+      | awk '
+          BEGIN {
+            cnt=0; while ((getline l < "/dev/fd/3") > 0) { q = cnt++ ? q "\n" l : l }
+            n=0; while ((getline l < "/dev/fd/4") > 0) if (l != "") {
+              m=split(l,a," "); for (i=1;i<=m;i++) w[++n]=a[i]
+            }
+            if (!n) { w[1]=q; n=1 }
+          }
+          {p=tolower($0); s=0; for(i=1;i<=n;i++) if(index(p,w[i])) s++; if(s) printf "P\t%d\t%s\n", s, $0}' \
+          3<<<"${query,,}" 4<<<"${words[*]:-}"
     r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
     if [[ $verb == snippet ]]; then
       # one rg pass feeds both the per-file counts and the printed hits
       timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null > "$hits"
       r=$?; [[ $r -le 1 || $st -eq 124 ]] || st=$r
-      tr '\0' '\001' < "$hits" | awk '{i=index($0,"\001"); if(i) c[substr($0,1,i-1)]++}
-          END {for(p in c) printf "C\t%d\t%s\n", c[p], p}'
+      if type -P mawk >/dev/null && [[ "$(printf 'a\0b\n' | mawk '{print index($0,"\0")}' 2>/dev/null)" == 2 ]]; then
+        mawk '{i=index($0,"\0"); if(i) c[substr($0,1,i-1)]++}
+            END {for(p in c) printf "C\t%d\t%s\n", c[p], p}' "$hits"
+      else
+        tr '\0' '\001' < "$hits" | awk '{i=index($0,"\001"); if(i) c[substr($0,1,i-1)]++}
+            END {for(p in c) printf "C\t%d\t%s\n", c[p], p}'
+      fi
     else
       timeout 20 rg -c -i -F --no-messages "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null \
         | sed 's/^\(.*\):\([0-9][0-9]*\)$/C\t\2\t\1/'
