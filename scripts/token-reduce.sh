@@ -58,8 +58,16 @@ list="$(
   {
     st=0  # 124 = a search hit the 20 s cap, 2 = rg reported an error
     timeout 20 rg --files -g '!artifacts/token-reduction/**' 2>/dev/null \
-      | TR_Q="${query,,}" awk -v ws="${words[*]}" 'BEGIN{n=split(ws,w," "); if(!n){w[1]=ENVIRON["TR_Q"];n=1}}
-          {p=tolower($0); s=0; for(i=1;i<=n;i++) if(index(p,w[i])) s++; if(s) printf "P\t%d\t%s\n", s, $0}'
+      | awk '
+          BEGIN {
+            cnt=0; while ((getline l < "/dev/fd/3") > 0) { q = cnt++ ? q "\n" l : l }
+            n=0; while ((getline l < "/dev/fd/4") > 0) if (l != "") {
+              m=split(l,a," "); for (i=1;i<=m;i++) w[++n]=a[i]
+            }
+            if (!n) { w[1]=q; n=1 }
+          }
+          {p=tolower($0); s=0; for(i=1;i<=n;i++) if(index(p,w[i])) s++; if(s) printf "P\t%d\t%s\n", s, $0}' \
+          3<<<"${query,,}" 4<<<"${words[*]:-}"
     r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
     if [[ $verb == snippet ]]; then
       # one rg pass feeds both the per-file counts and the printed hits
