@@ -36,8 +36,6 @@ while IFS= read -r w; do
   [[ ${#w} -ge 3 && $stop != *" $w "* ]] && words+=("$w")
 done < <(printf '%s' "${query,,}" | tr -cs 'a-z0-9_.-' '\n' | awk '!s[$0]++')
 words=("${words[@]:0:6}")
-pat=()
-if [[ ${#words[@]} -eq 0 ]]; then pat=(-e "$query"); else for w in "${words[@]}"; do pat+=(-e "$w"); done; fi
 
 is_repo_root() {
   [[ -f $1/.git/HEAD ]] && return 0
@@ -194,10 +192,15 @@ done
 cx=(--max-filesize 1M -g '!artifacts/token-reduction/**' -g '!*.{jsonl,ndjson,log,csv,tsv}')
 pf=""; tmp="$(mktemp)" || { echo 'token-reduce: could not create a temp file' >&2; exit 1; }
 trap 'rm -f -- "$tmp" ${pf:+"$pf"}' EXIT
-if [[ ${#words[@]} -eq 0 && ${#query} -gt 100000 ]]; then
+patterns=("${words[@]}")
+(( ${#patterns[@]} )) || patterns=("$query")
+if [[ ${#query} -gt 100000 ]]; then
   pf="$(mktemp)" || { echo 'token-reduce: could not create a temp file' >&2; exit 1; }
-  printf '%s' "$query" > "$pf" || { echo 'token-reduce: could not write a pattern file' >&2; exit 1; }
+  printf '%s\n' "${patterns[@]}" > "$pf" || { echo 'token-reduce: could not write a pattern file' >&2; exit 1; }
   pat=(-f "$pf")
+else
+  pat=()
+  for w in "${patterns[@]}"; do pat+=(-e "$w"); done
 fi
 # a NUL-safe awk reads rg's --null output, so a newline in a file name cannot split a path;
 # records in the line-based sort stream escape backslash, tab and newline

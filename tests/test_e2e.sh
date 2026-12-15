@@ -186,6 +186,8 @@ out="$(run "$B/token-reduce-paths.sh" wombatfile "$a90" "$b90" "$c90" 2>"$T/err"
 chk "huge query keeps path match and stderr clean" bash -c '[[ $1 == 0 && $2 == *./wombatfile_name.md* && ! -s $3 ]]' _ "$rc" "$out" "$T/err"
 out="$(run "$B/token-reduce-snippet.sh" wombatfile "$a90" "$b90" "$c90" 2>"$T/err")"; rc=$?
 chk "huge query snippet keeps path match and stderr clean" bash -c '[[ $1 == 0 && $2 == *./wombatfile_name.md* && ! -s $3 ]]' _ "$rc" "$out" "$T/err"
+out="$(run "$B/token-reduce-paths.sh" quokka "$a90" "$b90" 2>"$T/err")"; rc=$?
+chk "huge multiword query keeps content matches" bash -c '[[ $1 == 0 && $2 == *./README.md* && ! -s $3 ]]' _ "$rc" "$out" "$T/err"
 rm "$R/wombatfile_name.md"; unset a90 b90 c90
 huge="$(printf '!%.0s' $(seq 1 50000))"
 out="$(run "$B/token-reduce-paths.sh" "$huge" "$huge" "$huge" 2>"$T/err"; echo "rc=$?")"
@@ -442,7 +444,9 @@ VC="$(sed -n 's/.*Verify from the checkout: `\([^`]*\)`.*/\1/p' "$S/../README.md
 chk "README verify command confirms the installed hook and wrapper" bash -c '[[ $(cd "$1" && HOME="$2" bash -c "$3") == installed ]]' _ "$S/.." "$D" "$VC"
 DL="$T/dangle"; mkdir -p "$DL/skill/scripts" "$DL/.local/bin"; cp "$D/skill/scripts/"* "$DL/skill/scripts/"; ln -s "$DL/nowhere" "$DL/.local/bin/token-reduce-paths"
 SKILL_ROOT="$DL/skill" HOME="$DL" bash "$S/deploy.sh" --apply >/dev/null 2>"$DL/err"; rc=$?
-chk "deploy replaces a dangling symlink" bash -c '[[ $1 == 0 && -f $2/.local/bin/token-reduce-paths && ! -L $2/.local/bin/token-reduce-paths ]]' _ "$rc" "$DL"
+chk "deploy replaces a dangling symlink" bash -c '[[ $1 == 0 && ! -s $2/err && -f $2/.local/bin/token-reduce-paths && -x $2/.local/bin/token-reduce-paths && ! -L $2/.local/bin/token-reduce-paths ]]' _ "$rc" "$DL"
+links=("$DL"/backups/token-reduce-*/token-reduce-paths)
+chk "deploy preserves the dangling link target in one backup" bash -c '[[ $# == 2 && -L $2 && $(readlink -- "$2") == "$1" ]]' _ "$DL/nowhere" "${links[@]}"
 FF="$T/fifohome"; mkdir -p "$FF/skill/scripts" "$FF/.local/bin"; cp "$D/skill/scripts/"* "$FF/skill/scripts/"; mkfifo "$FF/.local/bin/token-reduce-paths"
 SKILL_ROOT="$FF/skill" HOME="$FF" timeout 3 bash "$S/deploy.sh" --apply >/dev/null 2>"$FF/err"; rc=$?
 chk "deploy replaces a fifo without blocking" bash -c '[[ $1 == 0 && -f $2/.local/bin/token-reduce-paths && ! -p $2/.local/bin/token-reduce-paths ]]' _ "$rc" "$FF"
