@@ -6,7 +6,9 @@ Lists up to 20 candidate files, 10 plus file:line hits for snippet (paths are ./
 name="$(basename "$0")"
 case "${1:-}" in
   paths|snippet) verb="$1"; shift ;;
+  -h|--help) usage; exit 0 ;;
   *) case "$name" in
+       token-reduce.sh) usage >&2; exit 2 ;;
        *snippet*) verb=snippet ;;
        *paths*|*adaptive*) verb=paths ;;
        *) echo "token-reduce: '$name' was removed; use token-reduce-paths <words>" >&2; exit 2 ;;
@@ -19,6 +21,7 @@ if [[ -n ${TOKEN_REDUCE_REPO_ROOT:-} && ! -d $TOKEN_REDUCE_REPO_ROOT ]]; then
   echo 'token-reduce: TOKEN_REDUCE_REPO_ROOT is not a folder' >&2; exit 2
 fi
 query="$*"
+[[ -n ${query//[[:space:]]/} ]] || { usage >&2; exit 2; }
 top=20; [[ $verb == snippet ]] && top=10
 
 stop=" find path paths repo this that only return the and for with use using script scripts file files where how "
@@ -33,9 +36,8 @@ if [[ ${#words[@]} -eq 0 ]]; then pat=(-e "$query"); else for w in "${words[@]}"
 root="${TOKEN_REDUCE_REPO_ROOT:-}"
 [[ -n $root ]] || root="$(git rev-parse --show-toplevel 2>/dev/null)" || root="$PWD"
 root="$(cd "$root" 2>/dev/null && pwd -P)" || root="$PWD"
-home="$(cd "$HOME" 2>/dev/null && pwd -P)" || home="$HOME"
-
-ws="$(cd "$home/workspace" 2>/dev/null && pwd -P)" || ws=""
+home=""; [[ -n ${HOME:-} ]] && { home="$(cd "$HOME" 2>/dev/null && pwd -P)" || home="$HOME"; }
+ws=""; [[ -n $home ]] && ws="$(cd "$home/workspace" 2>/dev/null && pwd -P)" || ws=""
 if [[ $root == "$home" || ( -n $ws && $root == "$ws" ) ]]; then
   echo 'token-reduce: not searching $HOME or ~/workspace as a whole; cd into a repo or set TOKEN_REDUCE_REPO_ROOT to one' >&2
   exit 2
