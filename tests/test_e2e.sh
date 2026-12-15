@@ -86,6 +86,13 @@ chk "missing rg rc3 and diagnostic" bash -c '[[ $1 == 3 && -z $2 && $(cat "$3") 
 out="$(run env TOKEN_REDUCE_REPO_ROOT="$T/missing" "$B/token-reduce-paths.sh" quokka 2>"$T/err")"; rc=$?
 chk "invalid root rc2 and diagnostic" bash -c '[[ $1 == 2 && -z $2 && $(cat "$3") == "token-reduce: TOKEN_REDUCE_REPO_ROOT is not a folder" ]]' _ "$rc" "$out" "$T/err"
 chk "unset root outside git falls back to cwd" grep -q './n.md' <<<"$(cd "$H/real" && echo quokka > n.md && env -u TOKEN_REDUCE_REPO_ROOT HOME="$H" "$B/token-reduce-paths.sh" quokka)"
+echo zzz > "$R/wombatfile_name.md"
+a90="$(printf 'a%.0s' $(seq 1 90000))"; b90="$(printf 'b%.0s' $(seq 1 90000))"; c90="$(printf 'c%.0s' $(seq 1 90000))"
+out="$(run "$B/token-reduce-paths.sh" wombatfile "$a90" "$b90" "$c90" 2>"$T/err")"; rc=$?
+chk "huge query keeps path match and stderr clean" bash -c '[[ $1 == 0 && $2 == *./wombatfile_name.md* && ! -s $3 ]]' _ "$rc" "$out" "$T/err"
+out="$(run "$B/token-reduce-snippet.sh" wombatfile "$a90" "$b90" "$c90" 2>"$T/err")"; rc=$?
+chk "huge query snippet keeps path match and stderr clean" bash -c '[[ $1 == 0 && $2 == *./wombatfile_name.md* && ! -s $3 ]]' _ "$rc" "$out" "$T/err"
+rm "$R/wombatfile_name.md"; unset a90 b90 c90
 
 hook() { HOME="$H" python3 "$S/symlink-find-hint.py"; }
 bash_in() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" | hook; }
@@ -194,6 +201,22 @@ for f in .local/bin/token-reduce-paths .local/bin/token-reduce-adaptive .local/b
 done
 chk "deploy wrapper content" grep -q "$D/skill/scripts/token-reduce-paths.sh" "$D/.local/bin/token-reduce-paths"
 chk "deploy 2nd dry-run no diff" test -z "$(SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --dry-run)"
+NX="$T/nonexec"; mkdir -p "$NX/skill/scripts"; cp "$D/skill/scripts/"* "$NX/skill/scripts/"
+SKILL_ROOT="$NX/skill" HOME="$NX" bash "$S/deploy.sh" --apply >/dev/null
+chmod -x "$NX/.local/bin/token-reduce-paths"
+out="$(SKILL_ROOT="$NX/skill" HOME="$NX" bash "$S/deploy.sh" --dry-run)"
+chk "deploy dry-run flags a non-executable wrapper" bash -c '[[ $1 == *"token-reduce-paths (not executable)"* ]] && [[ ! -x $2 ]]' _ "$out" "$NX/.local/bin/token-reduce-paths"
+chk "deploy re-applies a non-executable wrapper" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --apply >/dev/null && test -x "$1/.local/bin/token-reduce-paths"' _ "$NX" "$S"
+K="$T/conc"; mkdir -p "$K/skill/scripts"; cp "$D/skill/scripts/"* "$K/skill/scripts/"
+for i in $(seq 8); do (SKILL_ROOT="$K/skill" HOME="$K" bash "$S/deploy.sh" --apply >/dev/null 2>"$K/e$i") & done
+wait
+cr=0; for i in $(seq 8); do [[ ! -s "$K/e$i" ]] || cr=1; done
+chk "deploy concurrent apply succeeds without errors" test $cr -eq 0
+chk "deploy concurrent files executable" bash -c '[[ -x $1/.local/bin/token-reduce-paths && -x $1/.claude/hooks/token-reduce/symlink-find-hint.py ]]' _ "$K"
+chk "deploy concurrent leaves no temp files" bash -c 'shopt -s nullglob; a=("$1"/.local/bin/.token-reduce.* "$1"/.claude/hooks/token-reduce/.token-reduce.*); [[ ${#a[@]} -eq 0 ]]' _ "$K"
+mkdir -p "$T/noskill"
+out="$(env -u SKILL_ROOT HOME="$T/noskill" bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?
+chk "deploy missing skill rc1 diagnostic" bash -c '[[ $1 == 1 && -z $2 && $(cat "$3") == "deploy: skill folder not found: "* ]]' _ "$rc" "$out" "$T/err"
 E="$T/dryhome"; mkdir -p "$E/skill/scripts"; cp "$D/skill/scripts/"* "$E/skill/scripts/"
 SKILL_ROOT="$E/skill" HOME="$E" bash "$S/deploy.sh" --dry-run > "$E/out" 2>"$E/err"; rc=$?
 chk "deploy dry-run prints diffs and installs nothing" bash -c '[[ $1 == 0 && ! -s $2 && ! -e $3/.local && ! -e $3/backups ]] && grep -q "== $3/.local/bin/token-reduce-paths" "$4" && grep -q "^+" "$4"' _ "$rc" "$E/err" "$E" "$E/out"
