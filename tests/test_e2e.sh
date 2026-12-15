@@ -143,9 +143,9 @@ chk "hook quoted path with brackets still hints" grep -q additionalContext <<<"$
 python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"echo " + "1 find " * 2800 + "~/linkdir"}}, sys.stdout)' > "$T/words.json"
 chk "hook 2,800 number-find pairs bounded and silent" bash -c 'out="$(HOME="$1" timeout 2 python3 "$2" < "$3")"; [[ $? == 0 && -z $out ]]' _ "$H" "$S/symlink-find-hint.py" "$T/words.json"
 chk "hook heredoc body silent" test -z "$(bash_in "cat <<E\\nfind $H/linkdir x\\nE")"
-chk "hook quoted << with a later matching line still hints" grep -q additionalContext <<<"$(bash_in "echo \"a << b\"\\nfind $H/linkdir -name x\\nb")"
-chk "hook quoted heredoc text does not swallow a later find" grep -q additionalContext <<<"$(bash_in "echo \"cat <<EOF\"\\nfind $H/linkdir -name x\\nEOF")"
-chk "hook arithmetic shift does not swallow a later find" grep -q additionalContext <<<"$(bash_in "echo \$((1<<3))\\nfind $H/linkdir -name x\\n3")"
+chk "hook quoted << with a later matching line still hints" grep -q additionalContext <<<"$(bash_in 'echo \"a << b\"\nfind '"$H"'/linkdir -name x\nb')"
+chk "hook quoted heredoc text does not swallow a later find" grep -q additionalContext <<<"$(bash_in 'echo \"cat <<EOF\"\nfind '"$H"'/linkdir -name x\nEOF')"
+chk "hook arithmetic shift does not swallow a later find" grep -q additionalContext <<<"$(bash_in 'echo $((1<<3))\nfind '"$H"'/linkdir -name x\n3')"
 chk "piped stdin still searches repo" grep -q "./README.md" <<<"$(cd "$R" && echo zzz | HOME="$H" "$B/token-reduce-paths.sh" quokka)"
 echo 'garbage{' | hook >"$T/g.out"; chk "hook garbage rc0 silent" test $? -eq 0 -a ! -s "$T/g.out"
 
