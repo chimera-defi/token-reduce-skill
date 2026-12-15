@@ -73,8 +73,9 @@ def heredoc_openers(line):  # real, unquoted `<<delim` spans; not `<<<`, quoted 
             if line.startswith("<<<", i):
                 i += 3
                 continue
-            j = i + 2
+            j, dash = i + 2, False
             if j < n and line[j] == "-":
+                dash = True
                 j += 1
             while j < n and line[j] in " \t":
                 j += 1
@@ -85,7 +86,7 @@ def heredoc_openers(line):  # real, unquoted `<<delim` spans; not `<<<`, quoted 
             m = (DELIM if q else DELIM_BS).match(line, k)
             if m and (not q or m.end() < n and line[m.end()] == q):
                 stop = m.end() + 1 if q else m.end()
-                spans.append((i, stop, m.group(0).replace("\\", "")))
+                spans.append((i, stop, m.group(0).replace("\\", ""), dash))
                 i = stop
                 continue
         i += 1
@@ -93,13 +94,14 @@ def heredoc_openers(line):  # real, unquoted `<<delim` spans; not `<<<`, quoted 
 
 
 def strip_heredocs(cmd):  # heredoc bodies are data, not commands
-    lines, where, out, i = cmd.split("\n"), {}, [], 0
+    lines, exact, tabs, out, i = cmd.split("\n"), {}, {}, [], 0
     for n, line in enumerate(lines):
-        where.setdefault(line.strip(), []).append(n)
+        exact.setdefault(line, []).append(n)
+        tabs.setdefault(line.lstrip("\t"), []).append(n)
     while i < len(lines):
         line, end, spans = lines[i], i, []
-        for start, stop, delim in heredoc_openers(line):
-            closes = where.get(delim, [])
+        for start, stop, delim, dash in heredoc_openers(line):
+            closes = (tabs if dash else exact).get(delim, [])
             k = bisect.bisect_right(closes, end)
             if k < len(closes):  # an opener that never closes is not a heredoc
                 end = closes[k]
