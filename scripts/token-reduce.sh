@@ -35,12 +35,27 @@ words=("${words[@]:0:6}")
 pat=()
 if [[ ${#words[@]} -eq 0 ]]; then pat=(-e "$query"); else for w in "${words[@]}"; do pat+=(-e "$w"); done; fi
 
+is_repo_root() {
+  [[ -f $1/.git/HEAD ]] && return 0
+  if [[ -f $1/.git ]]; then
+    local line=""
+    IFS= read -r -n 64 line < "$1/.git"
+    [[ $line == gitdir:* ]] && return 0
+  fi
+  return 1
+}
 root="${TOKEN_REDUCE_REPO_ROOT:-}"
-[[ -n $root ]] || root="$(git rev-parse --show-toplevel 2>/dev/null)" || root="$PWD"
-root="$(cd "$root" 2>/dev/null && pwd -P)" || root="$PWD"
+if [[ -z $root ]]; then
+  root="$(pwd -P 2>/dev/null)" || root="$PWD"
+  d="$root"
+  while [[ $d != / ]] && ! is_repo_root "$d"; do d="$(dirname "$d")"; done
+  is_repo_root "$d" && root="$d"
+fi
+root="$(cd "$root" 2>/dev/null && pwd -P)" || { echo 'token-reduce: cannot enter the search root' >&2; exit 2; }
 home=""; [[ -n ${HOME:-} ]] && { home="$(cd "$HOME" 2>/dev/null && pwd -P)" || home="$HOME"; }
 ws=""; [[ -n $home ]] && ws="$(cd "$home/workspace" 2>/dev/null && pwd -P)" || ws=""
-if [[ $root == "$home" || ( -n $ws && $root == "$ws" ) ]]; then
+contains() { [[ $2 == "$1" || $2 == "$1"/* || ( $1 == / && $2 == /* ) ]]; }
+if { [[ -n $home ]] && contains "$root" "$home"; } || { [[ -n $ws ]] && contains "$root" "$ws"; }; then
   echo 'token-reduce: not searching $HOME or ~/workspace as a whole; cd into a repo or set TOKEN_REDUCE_REPO_ROOT to one' >&2
   exit 2
 fi
