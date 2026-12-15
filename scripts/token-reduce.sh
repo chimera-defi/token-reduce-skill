@@ -3,16 +3,18 @@
 set -u
 usage() { echo "usage: token-reduce-paths <words...> | token-reduce-snippet <words...>
 Lists up to 20 candidate files, 10 plus file:line hits for snippet (paths are ./rel to the repo root)."; }
-name="$(basename "$0")"
+name="$(basename "$0")"; verb=""
 case "${1:-}" in
   paths|snippet) verb="$1"; shift ;;
   *) case "$name" in
        *snippet*) verb=snippet ;;
        *paths*|*adaptive*) verb=paths ;;
+       token-reduce|token-reduce.sh) ;;
        *) echo "token-reduce: '$name' was removed; use token-reduce-paths <words>" >&2; exit 2 ;;
      esac ;;
 esac
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac
+[[ -n $verb ]] || { usage >&2; exit 2; }
 [[ $# -gt 0 ]] || { usage >&2; exit 2; }
 type -P rg >/dev/null || { echo 'token-reduce: rg (ripgrep) not found' >&2; exit 3; }
 if [[ -n ${TOKEN_REDUCE_REPO_ROOT:-} && ! -d $TOKEN_REDUCE_REPO_ROOT ]]; then

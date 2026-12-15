@@ -8,7 +8,7 @@ def expand(p):
     return os.path.expanduser(p)
 
 
-OPEN = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([\w.-]+)\1")
+OPEN = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)((?:\\?[\w.-])+)\1")
 
 
 def strip_heredocs(cmd):  # heredoc bodies are data, not commands
@@ -18,7 +18,7 @@ def strip_heredocs(cmd):  # heredoc bodies are data, not commands
     while i < len(lines):
         line, end = lines[i], i
         for m in OPEN.finditer(line):
-            closes = where.get(m.group(2), [])
+            closes = where.get(m.group(2).replace("\\", ""), [])
             k = bisect.bisect_right(closes, end)
             if k < len(closes):  # an opener that never closes is not a heredoc: `$((1<<3))`
                 end = closes[k]
@@ -68,8 +68,11 @@ def check(cmd, cwd=""):
         lone = "|" in sep.replace("||", "") or re.search("[|&]", nxt.replace("||", "").replace("&&", ""))
         sep = nxt
         if seg[:1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
-            d = [t for t in seg[1:] if not t.startswith("-")]
-            if (d or len(seg) == 1) and not lone:  # in a pipe or before `&` it runs in a subshell
+            args = seg[1:]
+            d = [t for t in args if not t.startswith("-")]
+            # in a pipe or before `&` it runs in a subshell; options alone go home like a bare cd
+            bare = all(t in ("-L", "-P", "-e", "--") for t in args)
+            if "-" not in args and (d or bare) and not lone:
                 cwd = os.path.join(cwd, expand(d[0] if d else "~"))
                 if "$" not in cwd and SUB not in cwd:  # an unknown folder stays unknown
                     cwd = os.path.normpath(cwd)  # `..` as bash cd reads it
