@@ -161,6 +161,12 @@ for f in .local/bin/token-reduce-paths .local/bin/token-reduce-adaptive .local/b
   chk "deploy installed $f" test -x "$D/$f"
 done
 chk "deploy wrapper content" grep -q "$D/skill/scripts/token-reduce-paths.sh" "$D/.local/bin/token-reduce-paths"
+C="$T/checkout:colon/scripts"; mkdir -p "$C"; cp "$S/deploy.sh" "$S/symlink-find-hint.py" "$C/"
+SKILL_ROOT="$D/skill" HOME="$T/chome" bash "$C/deploy.sh" --apply >/dev/null
+chk "deploy works from a checkout path with a colon" bash -c 'test -x "$1/.local/bin/token-reduce-paths" && test -f "$1/.claude/hooks/token-reduce/symlink-find-hint.py"' _ "$T/chome"
+chmod -x "$D/.local/bin/token-reduce-paths"
+SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --apply >/dev/null
+chk "deploy restores executable bit on identical file" test -x "$D/.local/bin/token-reduce-paths"
 chk "deploy 2nd dry-run no diff" test -z "$(SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --dry-run)"
 echo "# changed" >> "$D/.local/bin/token-reduce-paths"
 SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --apply >/dev/null
