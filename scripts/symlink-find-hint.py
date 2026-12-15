@@ -158,8 +158,11 @@ def check(cmd, cwd=""):
         lone = "|" in sep.replace("||", "") or re.search("[|&]", nxt.replace("||", "").replace("&&", ""))
         sep = nxt
         if seg[:1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
-            d = [t for t in seg[1:] if not t.startswith("-")]
-            if (d or len(seg) == 1) and not lone:  # in a pipe or before `&` it runs in a subshell
+            args = seg[1:]
+            d = [t for t in args if not t.startswith("-")]
+            # in a pipe or before `&` it runs in a subshell; options alone go home like a bare cd
+            bare = all(t in ("-L", "-P", "-e", "--") for t in args)
+            if "-" not in args and (d or bare) and not lone:
                 cwd = os.path.join(cwd, expand(d[0] if d else "~"))
                 if "$" not in cwd and SUB not in cwd:  # an unknown folder stays unknown
                     cwd = os.path.normpath(cwd)  # `..` as bash cd reads it
