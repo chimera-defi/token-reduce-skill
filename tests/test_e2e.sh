@@ -164,6 +164,9 @@ chk "deploy finder preflight dry run" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" b
 Q="$T/\$(touch injected)"; mkdir -p "$Q/scripts"; cp "$D/skill/scripts/"* "$Q/scripts/"
 SKILL_ROOT="$Q" HOME="$T/qhome" bash "$S/deploy.sh" --apply >/dev/null
 chk "deploy wrapper escapes command substitution" bash -c 'cd "$1" && "$2/.local/bin/token-reduce-paths" && test ! -e injected' _ "$T" "$T/qhome"
+C="$T/checkout:colon/scripts"; mkdir -p "$C"; cp "$S/deploy.sh" "$S/symlink-find-hint.py" "$C/"
+SKILL_ROOT="$D/skill" HOME="$T/chome" bash "$C/deploy.sh" --apply >/dev/null
+chk "deploy works from a checkout path with a colon" bash -c 'test -x "$1/.local/bin/token-reduce-paths" && test -f "$1/.claude/hooks/token-reduce/symlink-find-hint.py"' _ "$T/chome"
 SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --apply >/dev/null
 for f in .local/bin/token-reduce-paths .local/bin/token-reduce-adaptive .local/bin/token-reduce-manage .claude/hooks/token-reduce/symlink-find-hint.py; do
   chk "deploy installed $f" test -x "$D/$f"
