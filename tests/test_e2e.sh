@@ -133,6 +133,7 @@ chk "hook space-padded heredoc delimiter line does not close it" test -z "$(bash
 chk "hook trailing-space heredoc delimiter line does not close it" test -z "$(bash_in 'cat <<EOF\nEOF \nfind '"$H"'/linkdir\nEOF')"
 chk "hook tab-indented line does not close a plain heredoc" test -z "$(bash_in 'cat <<EOF\n\tEOF\nfind '"$H"'/linkdir\nEOF')"
 chk "hook <<- closes on a tab-indented delimiter" grep -q additionalContext <<<"$(bash_in 'cat <<-EOF\n\tfind '"$H"'/linkdir\n\tEOF\nfind '"$H"'/linkdir')"
+chk "hook quoted heredoc delimiter with a space stays silent" test -z "$(bash_in "cat <<'E F'\nfind $H/linkdir\nE F")"
 chk "hook wrapper path and number" grep -q additionalContext <<<"$(bash_in '/usr/bin/timeout 3 find ~/linkdir')"
 chk "hook command -v find silent" test -z "$(bash_in 'command -v find ~/linkdir')"
 chk "hook find -P still hints" grep -q additionalContext <<<"$(bash_in 'find -P ~/linkdir -name x')"

@@ -8,7 +8,6 @@ def expand(p):
     return os.path.expanduser(p)
 
 
-DELIM = re.compile(r"[\w.-]+")
 DELIM_BS = re.compile(r"[\w.-]+(?:\\+[\w.-]+)*")  # <<E\OF: a backslash anywhere quotes the delimiter
 
 
@@ -80,15 +79,31 @@ def heredoc_openers(line):  # real, unquoted `<<delim` spans; not `<<<`, quoted 
             while j < n and line[j] in " \t":
                 j += 1
             q = line[j] if j < n and line[j] in "'\"" else ""
-            k = j + 1 if q else j
-            if not q and line[k:k + 1] == "\\":  # <<\EOF is the same delimiter, quoted
-                k += 1
-            m = (DELIM if q else DELIM_BS).match(line, k)
-            if m and (not q or m.end() < n and line[m.end()] == q):
-                stop = m.end() + 1 if q else m.end()
-                spans.append((i, stop, m.group(0).replace("\\", ""), dash))
-                i = stop
-                continue
+            if q:  # a quoted delimiter may hold any characters, spaces included
+                k = j + 1
+                while k < n:
+                    if q == '"' and line[k] == "\\" and k + 1 < n:
+                        k += 2
+                        continue
+                    if line[k] == q:
+                        break
+                    k += 1
+                if k < n:
+                    delim = line[j + 1:k]
+                    if q == '"':
+                        delim = re.sub(r"\\(.)", r"\1", delim)
+                    spans.append((i, k + 1, delim, dash))
+                    i = k + 1
+                    continue
+            else:
+                k = j
+                if line[k:k + 1] == "\\":  # <<\EOF is the same delimiter, quoted
+                    k += 1
+                m = DELIM_BS.match(line, k)
+                if m:
+                    spans.append((i, m.end(), m.group(0).replace("\\", ""), dash))
+                    i = m.end()
+                    continue
         i += 1
     return spans
 
