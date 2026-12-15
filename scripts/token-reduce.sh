@@ -3,7 +3,7 @@
 set -u
 usage() { echo "usage: token-reduce-paths <words...> | token-reduce-snippet <words...>
 Lists up to 20 candidate files, 10 plus file:line hits for snippet (paths are ./rel to the repo root)."; }
-name="$(basename "$0")"
+name="$(basename "$0")"; verb=""
 case "${1:-}" in
   paths|snippet) verb="$1"; shift ;;
   -h|--help) usage; exit 0 ;;
@@ -11,10 +11,12 @@ case "${1:-}" in
        token-reduce.sh) usage >&2; exit 2 ;;
        *snippet*) verb=snippet ;;
        *paths*|*adaptive*) verb=paths ;;
+       token-reduce|token-reduce.sh) ;;
        *) echo "token-reduce: '$name' was removed; use token-reduce-paths <words>" >&2; exit 2 ;;
      esac ;;
 esac
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac
+[[ -n $verb ]] || { usage >&2; exit 2; }
 [[ $# -gt 0 ]] || { usage >&2; exit 2; }
 type -P rg >/dev/null || { echo 'token-reduce: rg (ripgrep) not found' >&2; exit 3; }
 if [[ -n ${TOKEN_REDUCE_REPO_ROOT:-} && ! -d $TOKEN_REDUCE_REPO_ROOT ]]; then
@@ -84,7 +86,6 @@ if [[ -z $list ]]; then
   exit 1
 fi
 [[ $st -ne 124 ]] || echo 'token-reduce: search timed out after 20 s; the list may be incomplete' >&2
-[[ $st -le 1 || $st -eq 124 ]] || echo 'token-reduce: rg reported an error; the list and hits may be incomplete' >&2
 printf '%s\n' "$list"
 if [[ $verb == snippet ]]; then
   echo

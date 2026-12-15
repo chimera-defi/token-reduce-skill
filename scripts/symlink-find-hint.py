@@ -79,10 +79,17 @@ def heredoc_openers(line):  # real, unquoted `<<delim` spans; not `<<<`, quoted 
                 j += 1
             q = line[j] if j < n and line[j] in "'\"" else ""
             k = j + 1 if q else j
+            if not q and line[k:k + 1] == "\\":  # <<\EOF is the same delimiter, quoted
+                k += 1
             m = DELIM.match(line, k)
+            while m and not q and line[m.end():m.end() + 1] == "\\":  # <<E\OF: a backslash anywhere quotes the delimiter
+                m2 = DELIM.match(line, m.end() + 1)
+                if not m2:
+                    break
+                m = re.compile(re.escape(line[k:m2.end()])).match(line, k)
             if m and (not q or m.end() < n and line[m.end()] == q):
                 stop = m.end() + 1 if q else m.end()
-                spans.append((i, stop, m.group(0)))
+                spans.append((i, stop, m.group(0).replace("\\", "")))
                 i = stop
                 continue
         i += 1
@@ -155,8 +162,11 @@ def check(cmd, cwd=""):
         lone = "|" in sep.replace("||", "") or re.search("[|&]", nxt.replace("||", "").replace("&&", ""))
         sep = nxt
         if seg[:1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
-            d = [t for t in seg[1:] if not t.startswith("-")]
-            if (d or len(seg) == 1) and not lone:  # in a pipe or before `&` it runs in a subshell
+            args = seg[1:]
+            d = [t for t in args if not t.startswith("-")]
+            # in a pipe or before `&` it runs in a subshell; options alone go home like a bare cd
+            bare = all(t in ("-L", "-P", "-e", "--") for t in args)
+            if "-" not in args and (d or bare) and not lone:
                 cwd = os.path.join(cwd, expand(d[0] if d else "~"))
                 if "$" not in cwd and SUB not in cwd:  # an unknown folder stays unknown
                     cwd = os.path.normpath(cwd)  # `..` as bash cd reads it
