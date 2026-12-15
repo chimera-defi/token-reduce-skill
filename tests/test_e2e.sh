@@ -31,6 +31,9 @@ out="$(run "$B/token-reduce-paths.sh" zzzqqq; echo "rc=$?")"
 [[ $out == *"No results found."*"rc=0" ]] && ok "no results rc0" || bad "no results" "$out"
 run "$B/token-reduce-paths.sh" --help >/dev/null; chk "--help rc0" test $? -eq 0
 chk "snippet file:line" grep -q '^src/session_send.py:1:def send_message' <<<"$(run "$B/token-reduce-snippet.sh" send_message)"
+printf 'def send_message(): pass\n' > "$R/"$'send\tmessage.py'
+chk "tab in filename reports full path" bash -c 'grep -qxF "$1" <<<"$2"' _ $'./send\tmessage.py' "$(run "$B/token-reduce-paths.sh" send message)"
+rm "$R/"$'send\tmessage.py'
 chk "adaptive alias" grep -q './README.md' <<<"$(run "$B/token-reduce-adaptive.sh" quokka)"
 chk "verb arg" grep -q './README.md' <<<"$(run "$S/token-reduce.sh" paths quokka)"
 run "$B/mystery" x 2>/dev/null; chk "unknown basename rc2" test $? -eq 2
