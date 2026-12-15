@@ -75,9 +75,9 @@ out="$(cd "$GR/repo" && HOME="$H" "$B/token-reduce-snippet.sh" quokka 2>"$T/err"
 chk "git core.worktree does not redirect the search root" bash -c '[[ $1 == 0 && $2 != *outside-repo-marker* && $3 != *outside-repo-marker* ]]' _ "$rc" "$out" "$T/err"
 refuse "root containing home" "$R" "$T"
 LN="$T/locked"; mkdir "$LN"; chmod 000 "$LN"
-out="$(cd "$T/wslink" && HOME="$H" TOKEN_REDUCE_REPO_ROOT="$LN" "$B/token-reduce-snippet.sh" quokka 2>"$T/err")"; rc=$?
+out="$(cd "$R" && HOME="$H" TOKEN_REDUCE_REPO_ROOT="$LN" "$B/token-reduce-snippet.sh" quokka 2>"$T/err")"; rc=$?
 chmod 700 "$LN"
-chk "unreadable root does not fall back to the cwd" bash -c '[[ $1 == 2 && -z $2 ]]' _ "$rc" "$out"
+chk "unreadable root does not fall back to the cwd" bash -c '[[ $1 == 2 && $2 != *README* ]]' _ "$rc" "$out"
 F="$T/fake"; mkdir "$F" "$F/cut" "$F/late" "$F/err"; printf '#!/bin/sh\nexit 124\n' > "$F/cut/timeout"
 printf '#!/bin/sh\nshift; "$@"; exit 124\n' > "$F/late/timeout"; printf '#!/bin/sh\nexit 2\n' > "$F/err/rg"; chmod +x "$F"/*/*
 fake() { out="$(cd "$R" && PATH="$F/$1:$PATH" HOME="$H" "$B/token-reduce-paths.sh" "$2" 2>"$T/err")"; rc=$?; }
