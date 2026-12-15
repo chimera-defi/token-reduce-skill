@@ -30,7 +30,7 @@ chk "content-only hit" grep -q './README.md' <<<"$(run "$B/token-reduce-paths.sh
 out="$(run "$B/token-reduce-paths.sh" zzzqqq; echo "rc=$?")"
 [[ $out == *"No results found."*"rc=0" ]] && ok "no results rc0" || bad "no results" "$out"
 run "$B/token-reduce-paths.sh" --help >/dev/null; chk "--help rc0" test $? -eq 0
-out="$(run "$S/token-reduce.sh" --help; echo "rc=$?")"; chk "direct --help rc0" bash -c '[[ $1 == usage:*"rc=0" ]]' _ "$out"
+out="$(run "$S/token-reduce.sh" --help 2>"$T/err"; echo "rc=$?")"; chk "direct --help rc0 usage" bash -c '[[ $1 == usage:*"rc=0" && ! -s $2 ]]' _ "$out" "$T/err"
 out="$(run "$S/token-reduce.sh" 2>&1; echo "rc=$?")"; chk "direct no args usage rc2" bash -c '[[ $1 == usage:*"rc=2" && $1 != *removed* ]]' _ "$out"
 out="$(run "$B/token-reduce-paths.sh" "" 2>"$T/err"; echo "rc=$?")"; chk "empty query rc2" bash -c '[[ $1 == rc=2 ]] && grep -q "^usage:" "$2"' _ "$out" "$T/err"
 out="$(run "$B/token-reduce-paths.sh" "   " 2>"$T/err"; echo "rc=$?")"; chk "blank query rc2" bash -c '[[ $1 == rc=2 ]] && grep -q "^usage:" "$2"' _ "$out" "$T/err"
@@ -74,7 +74,7 @@ fake cut quokka; chk "search timeout is not 'No results'" bash -c '[[ $1 == 1 &&
 fake late quokka; chk "timeout with results lists them and warns" bash -c '[[ $1 == 0 && $2 == *./README.md* ]] && grep -q "may be incomplete" "$3"' _ "$rc" "$out" "$T/err"
 fake err quokka; chk "rg error is not 'No results'" bash -c '[[ $1 == 1 && -z $2 ]] && grep -q "rg reported an error" "$3"' _ "$rc" "$out" "$T/err"
 G="$T/frg"; mkdir -p "$G/bin"
-printf '#!/bin/sh\nn=$(cat "%s/count" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "%s/count"\n[ "$n" -le 1 ] && exec %q "$@"\n%q "$@"; exit 124\n' "$G" "$G" "$(command -v rg)" "$(command -v rg)" > "$G/bin/rg"; chmod +x "$G/bin/rg"
+printf '#!/bin/sh\ncase " $* " in *" -n "*) %q "$@"; exit 124 ;; esac\nexec %q "$@"\n' "$(command -v rg)" "$(command -v rg)" > "$G/bin/rg"; chmod +x "$G/bin/rg"
 out="$(cd "$R" && PATH="$G/bin:$PATH" HOME="$H" "$B/token-reduce-snippet.sh" quokka 2>"$T/err")"; rc=$?
 chk "snippet hit search timeout warns" bash -c '[[ $1 == 0 && $2 == *./README.md* ]] && grep -q "search timed out" "$3"' _ "$rc" "$out" "$T/err"
 : > "$R/unreadable.md"; chmod 000 "$R/unreadable.md"; out="$(run "$B/token-reduce-paths.sh" quokka 2>"$T/err")"; rc=$?; chmod 644 "$R/unreadable.md"; rm "$R/unreadable.md"
@@ -119,6 +119,10 @@ python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"comman
 chk "hook backslash-quoted heredoc silent" test -z "$(HOME="$H" python3 "$S/symlink-find-hint.py" < "$T/bs.json")"
 python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"cat <<E\\OF\nfind ~/linkdir\nEOF"}}, sys.stdout)' > "$T/bs2.json"
 chk "hook partly backslash-quoted heredoc stays silent" test -z "$(HOME="$H" python3 "$S/symlink-find-hint.py" < "$T/bs2.json")"
+chk "hook quoted << with a later matching line still hints" grep -q additionalContext <<<"$(bash_in 'echo \"a << b\"\nfind '"$H"'/linkdir -name x\nb')"
+chk "hook quoted heredoc text does not swallow a later find" grep -q additionalContext <<<"$(bash_in 'echo \"cat <<EOF\"\nfind '"$H"'/linkdir -name x\nEOF')"
+chk "hook arithmetic shift does not swallow a later find" grep -q additionalContext <<<"$(bash_in 'echo $((1<<3))\nfind '"$H"'/linkdir -name x\n3')"
+chk "hook comment << does not swallow a later find" grep -q additionalContext <<<"$(bash_in 'echo x # <<EOF\nfind '"$H"'/linkdir\nEOF')"
 chk "hook here-string is not a heredoc" grep -q additionalContext <<<"$(bash_in "cat <<<word\\nfind $H/linkdir\\nword")"
 chk "hook grep -A N find silent" test -z "$(bash_in "# note\\ngrep -R -A 3 find $H/linkdir")"
 chk "hook quoted << with no closing line opens nothing" grep -q additionalContext <<<"$(bash_in 'echo \"a << b\"\nfind ~/linkdir')"
@@ -193,6 +197,13 @@ for f in .local/bin/token-reduce-paths .local/bin/token-reduce-adaptive .local/b
   chk "deploy installed $f" test -x "$D/$f"
 done
 chk "deploy wrapper content" grep -q "$D/skill/scripts/token-reduce-paths.sh" "$D/.local/bin/token-reduce-paths"
+C="$T/checkout:colon/scripts"; mkdir -p "$C"; cp "$S/deploy.sh" "$S/symlink-find-hint.py" "$C/"
+SKILL_ROOT="$D/skill" HOME="$T/chome" bash "$C/deploy.sh" --apply >/dev/null
+chk "deploy works from a checkout path with a colon" bash -c 'test -x "$1/.local/bin/token-reduce-paths" && test -f "$1/.claude/hooks/token-reduce/symlink-find-hint.py"' _ "$T/chome"
+XH="$T/xhome"; SKILL_ROOT="$D/skill" HOME="$XH" bash "$S/deploy.sh" --apply >/dev/null
+chmod -x "$XH/.local/bin/token-reduce-paths"
+SKILL_ROOT="$D/skill" HOME="$XH" bash "$S/deploy.sh" --apply >/dev/null
+chk "deploy restores executable bit on identical file" test -x "$XH/.local/bin/token-reduce-paths"
 chk "deploy 2nd dry-run no diff" test -z "$(SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --dry-run)"
 E="$T/dryhome"; mkdir -p "$E/skill/scripts"; cp "$D/skill/scripts/"* "$E/skill/scripts/"
 SKILL_ROOT="$E/skill" HOME="$E" bash "$S/deploy.sh" --dry-run > "$E/out" 2>"$E/err"; rc=$?
