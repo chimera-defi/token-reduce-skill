@@ -106,6 +106,14 @@ chk "hook find on new line" grep -q additionalContext <<<"$(bash_in "cat <<E\\nx
 chk "hook comment ends at newline" grep -q additionalContext <<<"$(bash_in 'echo x # note\nfind ~/linkdir -type f')"
 chk "hook quoted comment silent" test -z "$(bash_in "echo '# find' ; ls")"
 chk "hook hyphen heredoc silent" test -z "$(bash_in "cat <<'EOF-X'\nfind ~/linkdir -type f\nEOF-X")"
+python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"cat <<\\EOF\nfind ~/linkdir\nEOF"}}, sys.stdout)' > "$T/bs.json"
+chk "hook backslash-quoted heredoc silent" test -z "$(HOME="$H" python3 "$S/symlink-find-hint.py" < "$T/bs.json")"
+python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"cat <<E\\OF\nfind ~/linkdir\nEOF"}}, sys.stdout)' > "$T/bs2.json"
+chk "hook partly backslash-quoted heredoc stays silent" test -z "$(HOME="$H" python3 "$S/symlink-find-hint.py" < "$T/bs2.json")"
+chk "hook quoted << with a later matching line still hints" grep -q additionalContext <<<"$(bash_in 'echo \"a << b\"\nfind '"$H"'/linkdir -name x\nb')"
+chk "hook quoted heredoc text does not swallow a later find" grep -q additionalContext <<<"$(bash_in 'echo \"cat <<EOF\"\nfind '"$H"'/linkdir -name x\nEOF')"
+chk "hook arithmetic shift does not swallow a later find" grep -q additionalContext <<<"$(bash_in 'echo $((1<<3))\nfind '"$H"'/linkdir -name x\n3')"
+chk "hook comment << does not swallow a later find" grep -q additionalContext <<<"$(bash_in 'echo x # <<EOF\nfind '"$H"'/linkdir\nEOF')"
 chk "hook here-string is not a heredoc" grep -q additionalContext <<<"$(bash_in "cat <<<word\\nfind $H/linkdir\\nword")"
 chk "hook grep -A N find silent" test -z "$(bash_in "# note\\ngrep -R -A 3 find $H/linkdir")"
 chk "hook quoted << with no closing line opens nothing" grep -q additionalContext <<<"$(bash_in 'echo \"a << b\"\nfind ~/linkdir')"
@@ -173,9 +181,10 @@ chk "deploy wrapper content" grep -q "$D/skill/scripts/token-reduce-paths.sh" "$
 C="$T/checkout:colon/scripts"; mkdir -p "$C"; cp "$S/deploy.sh" "$S/symlink-find-hint.py" "$C/"
 SKILL_ROOT="$D/skill" HOME="$T/chome" bash "$C/deploy.sh" --apply >/dev/null
 chk "deploy works from a checkout path with a colon" bash -c 'test -x "$1/.local/bin/token-reduce-paths" && test -f "$1/.claude/hooks/token-reduce/symlink-find-hint.py"' _ "$T/chome"
-chmod -x "$D/.local/bin/token-reduce-paths"
-SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --apply >/dev/null
-chk "deploy restores executable bit on identical file" test -x "$D/.local/bin/token-reduce-paths"
+XH="$T/xhome"; SKILL_ROOT="$D/skill" HOME="$XH" bash "$S/deploy.sh" --apply >/dev/null
+chmod -x "$XH/.local/bin/token-reduce-paths"
+SKILL_ROOT="$D/skill" HOME="$XH" bash "$S/deploy.sh" --apply >/dev/null
+chk "deploy restores executable bit on identical file" test -x "$XH/.local/bin/token-reduce-paths"
 chk "deploy 2nd dry-run no diff" test -z "$(SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --dry-run)"
 echo "# changed" >> "$D/.local/bin/token-reduce-paths"
 SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --apply >/dev/null
