@@ -65,6 +65,10 @@ fake() { out="$(cd "$R" && PATH="$F/$1:$PATH" HOME="$H" "$B/token-reduce-paths.s
 fake cut quokka; chk "search timeout is not 'No results'" bash -c '[[ $1 == 1 && -z $2 ]] && grep -q "timed out" "$3"' _ "$rc" "$out" "$T/err"
 fake late quokka; chk "timeout with results lists them and warns" bash -c '[[ $1 == 0 && $2 == *./README.md* ]] && grep -q "may be incomplete" "$3"' _ "$rc" "$out" "$T/err"
 fake err quokka; chk "rg error is not 'No results'" bash -c '[[ $1 == 1 && -z $2 ]] && grep -q "rg reported an error" "$3"' _ "$rc" "$out" "$T/err"
+G="$T/frg"; mkdir -p "$G/bin"
+printf '#!/bin/sh\ncase " $* " in *" -n "*) %q "$@"; exit 124 ;; esac\nexec %q "$@"\n' "$(command -v rg)" "$(command -v rg)" > "$G/bin/rg"; chmod +x "$G/bin/rg"
+out="$(cd "$R" && PATH="$G/bin:$PATH" HOME="$H" "$B/token-reduce-snippet.sh" quokka 2>"$T/err")"; rc=$?
+chk "snippet hit search timeout warns" bash -c '[[ $1 == 0 && $2 == *./README.md* ]] && grep -q "search timed out" "$3"' _ "$rc" "$out" "$T/err"
 : > "$R/unreadable.md"; chmod 000 "$R/unreadable.md"; out="$(run "$B/token-reduce-paths.sh" quokka 2>"$T/err")"; rc=$?; chmod 644 "$R/unreadable.md"; rm "$R/unreadable.md"
 chk "an unreadable file does not hide results" bash -c '[[ $1 == 0 && $2 == *./README.md* && ! -s $3 ]]' _ "$rc" "$out" "$T/err"
 N="$T/no-rg"; mkdir "$N"; for c in bash basename tr awk git; do ln -s "$(command -v "$c")" "$N/$c"; done
