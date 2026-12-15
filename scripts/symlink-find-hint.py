@@ -8,7 +8,88 @@ def expand(p):
     return os.path.expanduser(p)
 
 
-OPEN = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([\w.-]+)\1")
+DELIM = re.compile(r"[\w.-]+")
+DELIM_BS = re.compile(r"[\w.-]+(?:\\+[\w.-]+)*")  # <<E\OF: a backslash anywhere quotes the delimiter
+
+
+def heredoc_openers(line):  # real, unquoted `<<delim` spans; not `<<<`, quoted text, or arithmetic shifts
+    spans, i, n, quote, frames = [], 0, len(line), None, []
+    while i < n:
+        c = line[i]
+        if quote == "'":
+            if c == "'":
+                quote = None
+            i += 1
+            continue
+        if quote == '"':
+            if c == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if c == '"':
+                quote = None
+                i += 1
+                continue
+        else:
+            if c == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if c in "'\"":
+                quote = c
+                i += 1
+                continue
+            if c == "#" and (i == 0 or line[i - 1] in " \t\n;&|()"):
+                break
+        if line.startswith("$((", i):
+            d, j = 2, i + 3
+            while j < n and d:
+                d += line[j] == "("
+                d -= line[j] == ")"
+                j += 1
+            i = j
+            continue
+        if quote is None and line.startswith("((", i) and (i == 0 or line[i - 1] in " \t\n;&|()"):
+            d, j = 2, i + 2
+            while j < n and d:
+                d += line[j] == "("
+                d -= line[j] == ")"
+                j += 1
+            i = j
+            continue
+        if line.startswith("$(", i):
+            frames.append([quote, 1])
+            quote = None
+            i += 2
+            continue
+        if quote is None and frames and c in "()":
+            if c == "(":
+                frames[-1][1] += 1
+            else:
+                frames[-1][1] -= 1
+                if frames[-1][1] == 0:
+                    quote = frames.pop()[0]
+            i += 1
+            continue
+        if quote is None and line.startswith("<<", i):
+            if line.startswith("<<<", i):
+                i += 3
+                continue
+            j = i + 2
+            if j < n and line[j] == "-":
+                j += 1
+            while j < n and line[j] in " \t":
+                j += 1
+            q = line[j] if j < n and line[j] in "'\"" else ""
+            k = j + 1 if q else j
+            if not q and line[k:k + 1] == "\\":  # <<\EOF is the same delimiter, quoted
+                k += 1
+            m = (DELIM if q else DELIM_BS).match(line, k)
+            if m and (not q or m.end() < n and line[m.end()] == q):
+                stop = m.end() + 1 if q else m.end()
+                spans.append((i, stop, m.group(0).replace("\\", "")))
+                i = stop
+                continue
+        i += 1
+    return spans
 
 
 def strip_heredocs(cmd):  # heredoc bodies are data, not commands
@@ -16,13 +97,22 @@ def strip_heredocs(cmd):  # heredoc bodies are data, not commands
     for n, line in enumerate(lines):
         where.setdefault(line.strip(), []).append(n)
     while i < len(lines):
-        line, end = lines[i], i
-        for m in OPEN.finditer(line):
-            closes = where.get(m.group(2), [])
+        line, end, spans = lines[i], i, []
+        for start, stop, delim in heredoc_openers(line):
+            closes = where.get(delim, [])
             k = bisect.bisect_right(closes, end)
-            if k < len(closes):  # an opener that never closes is not a heredoc: `$((1<<3))`
+            if k < len(closes):  # an opener that never closes is not a heredoc
                 end = closes[k]
-        out.append(OPEN.sub("", line) if end > i else line)
+                spans.append((start, stop))
+        if end > i and spans:
+            parts, prev = [], 0
+            for start, stop in spans:
+                parts.append(line[prev:start])
+                prev = stop
+            parts.append(line[prev:])
+            out.append("".join(parts))
+        else:
+            out.append(line)
         i = end + 1
     return out
 
@@ -68,8 +158,11 @@ def check(cmd, cwd=""):
         lone = "|" in sep.replace("||", "") or re.search("[|&]", nxt.replace("||", "").replace("&&", ""))
         sep = nxt
         if seg[:1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
-            d = [t for t in seg[1:] if not t.startswith("-")]
-            if (d or len(seg) == 1) and not lone:  # in a pipe or before `&` it runs in a subshell
+            args = seg[1:]
+            d = [t for t in args if not t.startswith("-")]
+            # in a pipe or before `&` it runs in a subshell; options alone go home like a bare cd
+            bare = all(t in ("-L", "-P", "-e", "--") for t in args)
+            if "-" not in args and (d or bare) and not lone:
                 cwd = os.path.join(cwd, expand(d[0] if d else "~"))
                 if "$" not in cwd and SUB not in cwd:  # an unknown folder stays unknown
                     cwd = os.path.normpath(cwd)  # `..` as bash cd reads it

@@ -3,22 +3,27 @@
 set -u
 usage() { echo "usage: token-reduce-paths <words...> | token-reduce-snippet <words...>
 Lists up to 20 candidate files, 10 plus file:line hits for snippet (paths are ./rel to the repo root)."; }
-name="$(basename "$0")"
+name="$(basename "$0")"; verb=""
 case "${1:-}" in
   paths|snippet) verb="$1"; shift ;;
+  -h|--help) usage; exit 0 ;;
   *) case "$name" in
+       token-reduce.sh) usage >&2; exit 2 ;;
        *snippet*) verb=snippet ;;
        *paths*|*adaptive*) verb=paths ;;
+       token-reduce|token-reduce.sh) ;;
        *) echo "token-reduce: '$name' was removed; use token-reduce-paths <words>" >&2; exit 2 ;;
      esac ;;
 esac
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac
+[[ -n $verb ]] || { usage >&2; exit 2; }
 [[ $# -gt 0 ]] || { usage >&2; exit 2; }
 type -P rg >/dev/null || { echo 'token-reduce: rg (ripgrep) not found' >&2; exit 3; }
 if [[ -n ${TOKEN_REDUCE_REPO_ROOT:-} && ! -d $TOKEN_REDUCE_REPO_ROOT ]]; then
   echo 'token-reduce: TOKEN_REDUCE_REPO_ROOT is not a folder' >&2; exit 2
 fi
 query="$*"
+[[ -n ${query//[[:space:]]/} ]] || { usage >&2; exit 2; }
 top=20; [[ $verb == snippet ]] && top=10
 
 stop=" find path paths repo this that only return the and for with use using script scripts file files where how "
@@ -33,9 +38,8 @@ if [[ ${#words[@]} -eq 0 ]]; then pat=(-e "$query"); else for w in "${words[@]}"
 root="${TOKEN_REDUCE_REPO_ROOT:-}"
 [[ -n $root ]] || root="$(git rev-parse --show-toplevel 2>/dev/null)" || root="$PWD"
 root="$(cd "$root" 2>/dev/null && pwd -P)" || root="$PWD"
-home="$(cd "$HOME" 2>/dev/null && pwd -P)" || home="$HOME"
-
-ws="$(cd "$home/workspace" 2>/dev/null && pwd -P)" || ws=""
+home=""; [[ -n ${HOME:-} ]] && { home="$(cd "$HOME" 2>/dev/null && pwd -P)" || home="$HOME"; }
+ws=""; [[ -n $home ]] && ws="$(cd "$home/workspace" 2>/dev/null && pwd -P)" || ws=""
 if [[ $root == "$home" || ( -n $ws && $root == "$ws" ) ]]; then
   echo 'token-reduce: not searching $HOME or ~/workspace as a whole; cd into a repo or set TOKEN_REDUCE_REPO_ROOT to one' >&2
   exit 2
@@ -44,6 +48,11 @@ fi
 cd "$root" || exit 1
 # content search skips big and data files so logs cannot outrank code on raw hit count
 cx=(--max-filesize 1M -g '!artifacts/token-reduction/**' -g '!*.{jsonl,ndjson,log,csv,tsv}')
+hits=""
+if [[ $verb == snippet ]]; then
+  hits="$(mktemp)" || { echo 'token-reduce: could not create a temp file' >&2; exit 1; }
+  trap 'rm -f "$hits"' EXIT
+fi
 list="$(
   set -o pipefail
   {
@@ -52,9 +61,17 @@ list="$(
       | TR_Q="${query,,}" awk -v ws="${words[*]}" 'BEGIN{n=split(ws,w," "); if(!n){w[1]=ENVIRON["TR_Q"];n=1}}
           {p=tolower($0); s=0; for(i=1;i<=n;i++) if(index(p,w[i])) s++; if(s) printf "P\t%d\t%s\n", s, $0}'
     r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
-    timeout 20 rg -c -i -F --no-messages "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null \
-      | sed 's/^\(.*\):\([0-9][0-9]*\)$/C\t\2\t\1/'
-    r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
+    if [[ $verb == snippet ]]; then
+      # one rg pass feeds both the per-file counts and the printed hits
+      timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null > "$hits"
+      r=$?; [[ $r -le 1 || $st -eq 124 ]] || st=$r
+      tr '\0' '\001' < "$hits" | awk '{i=index($0,"\001"); if(i) c[substr($0,1,i-1)]++}
+          END {for(p in c) printf "C\t%d\t%s\n", c[p], p}'
+    else
+      timeout 20 rg -c -i -F --no-messages "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null \
+        | sed 's/^\(.*\):\([0-9][0-9]*\)$/C\t\2\t\1/'
+      r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
+    fi
     exit "$st"
   } | sort -s -t$'\t' -k1,1r -k2,2nr \
     | awk -F'\t' -v top="$top" '{p=$3; for(i=4;i<=NF;i++) p=p "\t" $i
@@ -72,6 +89,6 @@ fi
 printf '%s\n' "$list"
 if [[ $verb == snippet ]]; then
   echo
-  timeout 20 rg -n -i -F --no-messages --max-columns 200 "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null | head -n 40
+  tr '\0' ':' < "$hits" | head -n 40
 fi
 exit 0
