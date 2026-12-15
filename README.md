@@ -20,9 +20,10 @@ mkdir -p "$skills"
 ln -sT "$PWD" "$skills/token-reduce"  # once
 SKILL_ROOT="$PWD" scripts/deploy.sh  # review the diffs
 SKILL_ROOT="$PWD" scripts/deploy.sh --apply  # backs up replacements to ~/backups/token-reduce-<date>/
+export PATH="$HOME/.local/bin:$PATH"  # the wrappers live here
 ```
 
-The deploy script installs wrappers in `~/.local/bin` and copies the Claude Code hook. Ensure the bin directory is on `PATH`. For Claude Code, add this entry to the `hooks.PreToolUse` array in `~/.claude/settings.json`:
+The deploy script installs wrappers in `~/.local/bin` and copies the Claude Code hook. Verify with `token-reduce-paths <words>` inside any repo. For Claude Code, add this entry to the `hooks.PreToolUse` array in `~/.claude/settings.json`:
 
 ```json
 {"matcher": "Bash", "hooks": [{"type": "command",
