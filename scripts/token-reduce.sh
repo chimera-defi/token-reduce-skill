@@ -65,7 +65,7 @@ list="$(
       # one rg pass feeds both the per-file counts and the printed hits
       timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null > "$hits"
       r=$?; [[ $r -le 1 || $st -eq 124 ]] || st=$r
-      tr '\0' '\n' < "$hits" | awk 'NR%2==1 {p=$0; next} {c[p]++}
+      tr '\0' '\001' < "$hits" | awk '{i=index($0,"\001"); if(i) c[substr($0,1,i-1)]++}
           END {for(p in c) printf "C\t%d\t%s\n", c[p], p}'
     else
       timeout 20 rg -c -i -F --no-messages "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null \

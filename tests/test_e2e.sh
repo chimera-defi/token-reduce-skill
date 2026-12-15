@@ -202,4 +202,9 @@ chk "deploy bad mode rc2 usage" bash -c '[[ $1 == 2 && ! -s $2 && $(cat "$3") ==
 echo "# changed" >> "$D/.local/bin/token-reduce-paths"
 SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --apply >/dev/null
 chk "deploy backs up overwritten" test -f "$D"/backups/token-reduce-*/token-reduce-paths
+python3 -c 'open("'"$R"'/late.dat","wb").write(b"quokka\n"+b"x\n"*40000+b"\0")'
+out="$(run "$B/token-reduce-snippet.sh" quokka 2>/dev/null)"
+chk "snippet: a binary-file warning is not listed as a path" bash -c 'l="${1%%$'"'"'\n\n'"'"'*}"; [[ $l == *./late.dat* && $l != *WARNING* ]]' _ "$out"; rm -f "$R/late.dat"
+python3 -c 'import json; json.dump({"tool_name":"Bash","tool_input":{"command":"cat <<a"+"\\a"*20000+"\nfind ~/linkdir\na"}}, open("'"$T"'/big.json","w"))'
+chk "hook long backslash delimiter is linear" bash -c 'timeout 2 python3 "$1/symlink-find-hint.py" < "$2" >/dev/null' _ "$S" "$T/big.json"
 [[ $fails -eq 0 ]] && echo "ALL PASS" || echo "$fails FAILED"; exit $((fails>0))

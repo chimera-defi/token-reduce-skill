@@ -9,6 +9,7 @@ def expand(p):
 
 
 DELIM = re.compile(r"[\w.-]+")
+DELIM_BS = re.compile(r"[\w.-]+(?:\\+[\w.-]+)*")  # <<E\OF: a backslash anywhere quotes the delimiter
 
 
 def heredoc_openers(line):  # real, unquoted `<<delim` spans; not `<<<`, quoted text, or arithmetic shifts
@@ -81,12 +82,7 @@ def heredoc_openers(line):  # real, unquoted `<<delim` spans; not `<<<`, quoted 
             k = j + 1 if q else j
             if not q and line[k:k + 1] == "\\":  # <<\EOF is the same delimiter, quoted
                 k += 1
-            m = DELIM.match(line, k)
-            while m and not q and line[m.end():m.end() + 1] == "\\":  # <<E\OF: a backslash anywhere quotes the delimiter
-                m2 = DELIM.match(line, m.end() + 1)
-                if not m2:
-                    break
-                m = re.compile(re.escape(line[k:m2.end()])).match(line, k)
+            m = (DELIM if q else DELIM_BS).match(line, k)
             if m and (not q or m.end() < n and line[m.end()] == q):
                 stop = m.end() + 1 if q else m.end()
                 spans.append((i, stop, m.group(0).replace("\\", "")))
