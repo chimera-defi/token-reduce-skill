@@ -33,9 +33,14 @@ if [[ ${#words[@]} -eq 0 ]]; then pat=(-e "$query"); else for w in "${words[@]}"
 root="${TOKEN_REDUCE_REPO_ROOT:-}"
 [[ -n $root ]] || root="$(git rev-parse --show-toplevel 2>/dev/null)" || root="$PWD"
 root="$(cd "$root" 2>/dev/null && pwd -P)" || root="$PWD"
-home="$(cd "$HOME" 2>/dev/null && pwd -P)" || home="$HOME"
-
-ws="$(cd "$home/workspace" 2>/dev/null && pwd -P)" || ws=""
+home=""
+if [[ -n ${HOME:-} ]]; then
+  home="$(cd "$HOME" 2>/dev/null && pwd -P)" || home="$HOME"
+fi
+ws=""
+if [[ -n $home ]]; then
+  ws="$(cd "$home/workspace" 2>/dev/null && pwd -P)" || ws=""
+fi
 if [[ $root == "$home" || ( -n $ws && $root == "$ws" ) ]]; then
   echo 'token-reduce: not searching $HOME or ~/workspace as a whole; cd into a repo or set TOKEN_REDUCE_REPO_ROOT to one' >&2
   exit 2
