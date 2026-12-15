@@ -20,5 +20,6 @@ token-reduce-snippet send_message          # top 10 paths + up to 40 file:line h
 - From `$HOME` or `~/workspace` it refuses (exit 2); `cd` into a repo or set `TOKEN_REDUCE_REPO_ROOT`.
 - `No results found.` means nothing matched. Try different words or a symbol name.
 - Exit 1 with a `token-reduce:` line on stderr means the search timed out (20 s) or `rg` failed. That is not "nothing matched".
+- Exit 3 means `rg` (ripgrep) is not installed; exit 2 means bad usage or a refused folder.
 - In Claude Code the built-in Grep and Glob tools are fine for a known name. This helper is for vague, multi-word lookups.
 - Repo-relative form: `./scripts/token-reduce-paths.sh <words>`.
