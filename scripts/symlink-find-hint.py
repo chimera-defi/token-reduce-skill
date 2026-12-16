@@ -224,22 +224,30 @@ def check(cmd, cwd=""):
                 if "$" not in cwd and SUB not in cwd:  # an unknown folder stays unknown
                     cwd = os.path.realpath(cwd) if physical else os.path.normpath(cwd)
             continue
-        for i, t in enumerate(seg[1:-1], 1):  # recurse into `bash -c '...'`
-            if t == "-c" and os.path.basename(seg[i - 1]) in ("bash", "sh", "zsh"):
-                inner = check(seg[i + 1], cwd)
-                if inner:
-                    return inner
-        i, wrapped = None, False
-        for n, t in enumerate(seg):  # find at command position; a number only counts after a wrapper: `timeout 5 find`
-            assign = n and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", seg[n - 1]) and all(
+        wrapped_prefix, seen_wrapper = [], False
+        for t in seg:
+            wrapped_prefix.append(seen_wrapper)
+            seen_wrapper = seen_wrapper or os.path.basename(t) in LEAD
+
+        def command_position(n):  # wrapper parsing is approximate, but arguments are not commands
+            if n == 0:
+                return True
+            assign = re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", seg[n - 1]) and all(
                 re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", seg[k]) or os.path.basename(seg[k]) in LEAD
                 for k in range(n - 1))
             duration = DURATION.fullmatch(seg[n - 1])
-            if os.path.basename(t) == "find" and (
-                    n == 0 or seg[n - 1] in LEAD or assign or wrapped and duration):
+            return bool(seg[n - 1] in LEAD or assign or wrapped_prefix[n] and duration)
+
+        for i, t in enumerate(seg[1:-1], 1):  # recurse into `bash -c '...'`
+            if t == "-c" and os.path.basename(seg[i - 1]) in ("bash", "sh", "zsh") and command_position(i - 1):
+                inner = check(seg[i + 1], cwd)
+                if inner:
+                    return inner
+        i = None
+        for n, t in enumerate(seg):  # find at command position; a number only counts after a wrapper: `timeout 5 find`
+            if os.path.basename(t) == "find" and command_position(n):
                 i = n
                 break
-            wrapped = wrapped or os.path.basename(t) in LEAD
         if i is None or any(a in ("-L", "-H", "-follow") for a in seg):
             continue
         for a in seg[i + 1:]:
