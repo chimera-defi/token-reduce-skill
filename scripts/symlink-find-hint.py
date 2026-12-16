@@ -184,6 +184,7 @@ def segments(cmd):  # yields (words, the separator that ended them); $( ) and ` 
 
 
 LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "timeout")
+CONTROL = ("if", "then", "elif", "else", "while", "until", "do", "{", "!", "coproc")
 DURATION = re.compile(r"\+?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|"
                        r"0[xX](?:[0-9a-fA-F]+(?:\.[0-9a-fA-F]*)?|\.[0-9a-fA-F]+)(?:[pP][+-]?\d+)?|"
                        r"[iI][nN][fF](?:[iI][nN][iI][tT][yY])?)[smhd]?")
@@ -193,6 +194,8 @@ def check(cmd, cwd=""):
     cmd = re.sub(r"^\s*rtk\s+(proxy\s+)?", "", cmd)
     stack, sep = [], ""
     for seg, nxt in segments(cmd):
+        while seg and seg[0] in CONTROL:  # shell grammar keywords are not the command being run
+            seg = seg[1:]
         for ch in sep:  # a `cd` inside ( ... ) or $( ... ) ends with it
             if ch == "(":
                 stack.append(cwd)
