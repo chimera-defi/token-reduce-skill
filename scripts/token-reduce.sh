@@ -85,15 +85,25 @@ list="$(
           3<<<"${query,,}" 4<<<"${words[*]:-}"
     r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
     if [[ $verb == snippet ]]; then
-      # one rg pass feeds both the per-file counts and the printed hits
-      timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null > "$hits"
-      r=$?; [[ $r -le 1 || $st -eq 124 ]] || st=$r
+      # one rg pass feeds both the per-file counts and the printed hits;
+      # keep only the first 40 hit lines so a common query cannot fill /tmp
       if type -P mawk >/dev/null && [[ "$(printf 'a\0b\n' | mawk '{print index($0,"\0")}' 2>/dev/null)" == 2 ]]; then
-        mawk '{i=index($0,"\0"); if(i) c[substr($0,1,i-1)]++}
-            END {for(p in c) printf "C\t%d\t%s\n", c[p], p}' "$hits"
-      else
-        tr '\0' '\001' < "$hits" | awk '{i=index($0,"\001"); if(i) c[substr($0,1,i-1)]++}
+        timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null \
+          | mawk -v hf="$hits" '{i=index($0,"\0"); if(i) {
+              p=substr($0,1,i-1); c[p]++
+              if(nh<40) {print p ":" substr($0,i+1) > hf; nh++}
+            }}
             END {for(p in c) printf "C\t%d\t%s\n", c[p], p}'
+        r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
+      else
+        timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null \
+          | tr '\0' '\001' \
+          | awk -v hf="$hits" '{i=index($0,"\001"); if(i) {
+              p=substr($0,1,i-1); c[p]++
+              if(nh<40) {print p ":" substr($0,i+1) > hf; nh++}
+            }}
+            END {for(p in c) printf "C\t%d\t%s\n", c[p], p}'
+        r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
       fi
     else
       timeout 20 rg -c -i -F --no-messages "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null \
@@ -117,6 +127,6 @@ fi
 printf '%s\n' "$list"
 if [[ $verb == snippet ]]; then
   echo
-  tr '\0' ':' < "$hits" | head -n 40
+  head -n 40 "$hits"
 fi
 exit 0
