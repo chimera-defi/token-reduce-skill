@@ -142,6 +142,7 @@ chk "hook bash -c nested" grep -q additionalContext <<<"$(bash_in "bash -c 'ls \
 chk "hook bash -c without a find still checks later commands" grep -q additionalContext <<<"$(bash_in "bash -c 'echo hi'; find $H/linkdir")"
 chk "hook grep word find silent" test -z "$(bash_in "grep find $H/linkdir")"
 chk "hook timeout N find" grep -q additionalContext <<<"$(bash_in "timeout 9 /usr/bin/find $H/linkdir -name x")"
+chk "hook timeout duration suffix find" grep -q additionalContext <<<"$(bash_in "timeout 9s find $H/linkdir -name x")"
 chk "hook find on new line" grep -q additionalContext <<<"$(bash_in "cat <<E\\nx\\nE\\nfind $H/linkdir -name x")"
 chk "hook comment ends at newline" grep -q additionalContext <<<"$(bash_in 'echo x # note\nfind ~/linkdir -type f')"
 chk "hook quoted comment silent" test -z "$(bash_in "echo '# find' ; ls")"
