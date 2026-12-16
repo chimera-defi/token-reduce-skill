@@ -13,15 +13,13 @@ trap 'rm -rf "$tmp"' EXIT
 srcs=("$here/symlink-find-hint.py")
 dsts=("$HOME/.claude/hooks/token-reduce/symlink-find-hint.py")
 for n in paths snippet adaptive; do
+  [[ -f $skill/scripts/token-reduce-$n.sh && -x $skill/scripts/token-reduce-$n.sh ]] || { echo "deploy: missing or non-executable finder: $n" >&2; exit 1; }
   printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$skill/scripts/token-reduce-$n.sh" > "$tmp/w-$n"
   srcs+=("$tmp/w-$n"); dsts+=("$HOME/.local/bin/token-reduce-$n")
 done
 for n in manage settings setup structural telemetry-sync updates; do
   printf '#!/usr/bin/env bash\necho "token-reduce-%s was removed (2026-11-08 shrink); use token-reduce-paths <words>" >&2\nexit 2\n' "$n" > "$tmp/w-$n"
   srcs+=("$tmp/w-$n"); dsts+=("$HOME/.local/bin/token-reduce-$n")
-done
-for n in paths snippet adaptive; do
-  [[ -f $skill/scripts/token-reduce-$n.sh && -x $skill/scripts/token-reduce-$n.sh ]] || { echo "deploy: missing or non-executable finder: $n" >&2; exit 1; }
 done
 for dst in "${dsts[@]}"; do
   [[ ! -d $dst ]] || { echo "deploy: destination is a directory: $dst" >&2; exit 1; }
