@@ -101,7 +101,7 @@ list="$(
       r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
     fi
     exit "$st"
-  } | sort -s -t$'\t' -k1,1r -k2,2nr \
+  } | sort -s -t$'\t' -k1,1r -k2,2nr -k3 \
     | awk -F'\t' -v top="$top" '{p=$3; for(i=4;i<=NF;i++) p=p "\t" $i
         if(!seen[p]++ && n++ < top) print "./" p}'
 )"; st=$?

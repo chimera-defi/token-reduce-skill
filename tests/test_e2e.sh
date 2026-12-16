@@ -36,6 +36,9 @@ out="$(run "$B/token-reduce-paths.sh" "" 2>"$T/err"; echo "rc=$?")"; chk "empty 
 out="$(run "$B/token-reduce-paths.sh" "   " 2>"$T/err"; echo "rc=$?")"; chk "blank query rc2" bash -c '[[ $1 == rc=2 ]] && grep -q "^usage:" "$2"' _ "$out" "$T/err"
 out="$(cd "$R" && env -u HOME "$B/token-reduce-paths.sh" quokka 2>"$T/err")"; chk "unset HOME still searches repo" bash -c '[[ $1 == *./README.md* && ! -s $2 ]]' _ "$out" "$T/err"
 chk "snippet file:line" grep -q '^src/session_send.py:1:def send_message' <<<"$(run "$B/token-reduce-snippet.sh" send_message)"
+I="$T/ties"; mkdir -p "$I"; for n in b a c; do echo zebra > "$I/$n.txt"; done; git -C "$I" init -q && git -C "$I" add -A
+out="$(cd "$I" && HOME="$H" "$B/token-reduce-snippet.sh" zebra | head -n 3)"
+chk "snippet tied counts sort by path" bash -c '[[ $1 == $'"'"'./a.txt\n./b.txt\n./c.txt'"'"' ]]' _ "$out"
 printf 'def send_message(): pass\n' > "$R/"$'send\tmessage.py'
 chk "tab in filename reports full path" bash -c 'grep -qxF "$1" <<<"$2"' _ $'./send\tmessage.py' "$(run "$B/token-reduce-paths.sh" send message)"
 rm "$R/"$'send\tmessage.py'
