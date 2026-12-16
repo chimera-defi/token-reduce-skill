@@ -123,7 +123,11 @@ if [[ -z $list ]]; then
   esac
   exit 1
 fi
-[[ $st -ne 124 ]] || echo 'token-reduce: search timed out after 20 s; the list may be incomplete' >&2
+if [[ $st -eq 124 ]]; then
+  echo 'token-reduce: search timed out after 20 s; the list may be incomplete' >&2
+elif [[ $st -ne 0 ]]; then
+  echo 'token-reduce: rg reported an error; the list may be incomplete' >&2
+fi
 printf '%s\n' "$list"
 if [[ $verb == snippet ]]; then
   echo
