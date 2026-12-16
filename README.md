@@ -7,23 +7,23 @@ Small helpers that keep agents from scanning whole repos to find one file.
 | `scripts/token-reduce.sh` | `paths` / `snippet`: ranked candidate files for a few query words (rg only) |
 | `scripts/token-reduce-{paths,snippet,adaptive}.sh` | symlinks; the name picks the verb (`adaptive` = `paths`) |
 | `scripts/symlink-find-hint.py` | Claude Code PreToolUse hook: warns that `find` does not descend a symlinked start dir without a trailing slash; follows a literal `cd DIR` in the same command |
-| `scripts/deploy.sh` | shows diffs (default) or installs (`--apply`) the hook copy and the `~/.local/bin` wrappers |
+| `scripts/deploy.sh` | shows diffs (`--dry-run`, default) or installs (`--apply`) the Claude Code hook, the `~/.local/bin` wrappers and exit-2 stubs for removed commands |
 | `SKILL.md` | the skill text agents see |
 
 ## Install / deploy
 
-Run from the checkout root with Bash, ripgrep (`rg`), Git and GNU coreutils installed. The Claude Code hook also needs Python 3.
+Run from the checkout root with Bash, ripgrep (`rg`), GNU coreutils, diffutils and `awk`/`sed` installed; the e2e tests also use Git. The Claude Code hook also needs Python 3.
 
 ```bash
 skills="$HOME/.claude/skills"  # for Codex use "$HOME/.codex/skills"
 mkdir -p "$skills"
 ln -sT "$PWD" "$skills/token-reduce"  # once
 SKILL_ROOT="$PWD" scripts/deploy.sh  # review the diffs
-SKILL_ROOT="$PWD" scripts/deploy.sh --apply  # backs up replacements to ~/backups/token-reduce-<date>/
+SKILL_ROOT="$PWD" scripts/deploy.sh --apply  # backs up replaced files under ~/backups/token-reduce-<timestamp>-<random>/
 export PATH="$HOME/.local/bin:$PATH"  # the wrappers live here
 ```
 
-The deploy script installs wrappers in `~/.local/bin` and copies the Claude Code hook. Verify with `token-reduce-paths <words>` inside any repo. For Claude Code, add this entry to the `hooks.PreToolUse` array in `~/.claude/settings.json`:
+The deploy script installs wrappers in `~/.local/bin` for `token-reduce-{paths,snippet,adaptive}`, exit-2 stubs for the removed commands (`manage`, `settings`, `setup`, `structural`, `telemetry-sync`, `updates`), and copies the Claude Code hook. Verify with `token-reduce-paths <words>` inside any repo. For Claude Code, add this entry to the `hooks.PreToolUse` array in `~/.claude/settings.json`:
 
 ```json
 {"matcher": "Bash", "hooks": [{"type": "command",
