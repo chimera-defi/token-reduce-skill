@@ -217,9 +217,8 @@ def check(cmd, cwd=""):
             assign = n and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", seg[n - 1]) and all(
                 re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", seg[k]) or os.path.basename(seg[k]) in LEAD
                 for k in range(n - 1))
-            duration = re.fullmatch(r"\d+(?:\.\d+)?[smhd]?", seg[n - 1])
             if os.path.basename(t) == "find" and (
-                    n == 0 or seg[n - 1] in LEAD or assign or wrapped and duration):
+                    n == 0 or seg[n - 1] in LEAD or assign or wrapped and seg[n - 1].isdigit()):
                 i = n
                 break
             wrapped = wrapped or os.path.basename(t) in LEAD
