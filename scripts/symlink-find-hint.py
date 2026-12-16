@@ -160,11 +160,59 @@ def strip_heredocs(cmd):  # heredoc bodies are data, not commands
 TEXT = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*|[<>]&|&>""", re.S)
 MASK, UNMASK = str.maketrans("()`", "\x01\x02\x04"), str.maketrans("\x01\x02\x04", "()`")
 SUB = "\x03"  # stands for what $( ) or ` ` prints: not known here
+LITD = "\x05"  # a dollar made literal by single quotes or a backslash
 
 
 def plain(m):  # a quoted or escaped ( ) ` is text; a comment goes; the & of 2>&1 or &> separates nothing
     s = m.group(0)
-    return "" if s[0] == "#" else s.replace("&", "") if s[0] in "<>&" else s.translate(MASK)
+    if s[0] == "#":
+        return ""
+    if s[0] in "<>&":
+        return s.replace("&", "")
+    if s == r"\$":
+        return LITD
+    if s[0] == "'":
+        return s.translate(MASK).replace("$", LITD)
+    if s[0] == '"':
+        return s.replace(r"\$", LITD).translate(MASK)
+    return s.translate(MASK)
+
+
+def substitutions(word):  # $( ) inside a double-quoted word arrives here as text, but still executes
+    out, i = [], 0
+    while True:
+        start = word.find("$(", i)
+        if start < 0:
+            return out
+        if word.startswith("((", start + 1):  # arithmetic expansion does not run commands
+            i = start + 3
+            continue
+        depth, j, quote = 1, start + 2, None
+        while j < len(word):
+            c = word[j]
+            if quote == "'":
+                if c == "'":
+                    quote = None
+            elif quote == '"':
+                if c == "\\":
+                    j += 1
+                elif c == '"':
+                    quote = None
+            elif c == "\\":
+                j += 1
+            elif c in "'\"":
+                quote = c
+            elif c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+                if depth == 0:
+                    out.append(word[start + 2:j])
+                    break
+            j += 1
+        if depth:
+            return out
+        i = j + 1
 
 
 def segments(cmd):  # yields (words, the separator that ended them); $( ) and ` ` are scopes like ( )
@@ -203,6 +251,14 @@ def check(cmd, cwd=""):
                 cwd = stack.pop()
         lone = "|" in sep.replace("||", "") or re.search("[|&]", nxt.replace("||", "").replace("&&", ""))
         sep = nxt
+        inner_commands = []
+        for t in seg:
+            inner_commands.extend(substitutions(t))
+        seg = [t.replace(LITD, "$") for t in seg]
+        for inner in inner_commands:
+            out = check(inner, cwd)
+            if out:
+                return out
         if seg[:1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
             args = seg[1:]
             d = [t for t in args if not t.startswith("-")]
