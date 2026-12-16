@@ -206,12 +206,23 @@ def check(cmd, cwd=""):
         if seg[:1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
             args = seg[1:]
             d = [t for t in args if not t.startswith("-")]
+            physical, endopts, bare = False, False, True
+            for t in args:  # the last of -L/-P decides how `..` in the target is read
+                if t == "--" and not endopts:
+                    endopts = True
+                elif not endopts and len(t) > 1 and t.startswith("-") and all(c in "LPe" for c in t[1:]):
+                    for c in t[1:]:
+                        if c == "P":
+                            physical = True
+                        elif c == "L":
+                            physical = False
+                else:
+                    bare = False
             # in a pipe or before `&` it runs in a subshell; options alone go home like a bare cd
-            bare = all(t in ("-L", "-P", "-e", "--") for t in args)
             if "-" not in args and (d or bare) and not lone:
                 cwd = os.path.join(cwd, expand(d[0] if d else "~"))
                 if "$" not in cwd and SUB not in cwd:  # an unknown folder stays unknown
-                    cwd = os.path.normpath(cwd)  # `..` as bash cd reads it
+                    cwd = os.path.realpath(cwd) if physical else os.path.normpath(cwd)
             continue
         for i, t in enumerate(seg[1:-1], 1):  # recurse into `bash -c '...'`
             if t == "-c" and os.path.basename(seg[i - 1]) in ("bash", "sh", "zsh"):
