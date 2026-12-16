@@ -162,10 +162,15 @@ def strip_heredocs(cmd):
         i = end + 1
     return out
 TEXT = re.compile(r"""\\.|\$'(?:\\.|[^'\\])*'|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*|[<>]&|&>""", re.S)
-STRUCT = str.maketrans("()`$~", "\x01\x02\x04\x05\x06")
-DQUOTE = str.maketrans("()`~", "\x01\x02\x04\x06"); UNMASK = str.maketrans("\x01\x02\x04", "()`")
-LIT_UNMASK = str.maketrans("\x05\x06", "$~"); SUB = "\x03"
-def plain(m):
+STRUCT = str.maketrans("()`$~", "\x01\x02\x04\x05\x06")  # masked structural chars and quoted $ / ~
+DQUOTE = str.maketrans("()`~", "\x01\x02\x04\x06")
+UNMASK = str.maketrans("\x01\x02\x04", "()`")
+LIT_UNMASK = str.maketrans("\x05\x06", "$~")
+SUB = "\x03"  # stands for what $( ) or ` ` prints: not known here
+LITD = "\x05"  # a dollar made literal by single quotes or a backslash
+
+
+def plain(m):  # a quoted or escaped ( ) ` is text; a comment goes; the & of 2>&1 or &> separates nothing
     s = m.group(0)
     if s[0] == "#":
         return ""
