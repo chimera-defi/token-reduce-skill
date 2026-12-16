@@ -7,6 +7,7 @@ case "$mode" in --dry-run|--apply) ;; *) echo "usage: $0 [--dry-run|--apply]" >&
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 skill="${SKILL_ROOT:-$(readlink -f "$HOME/.claude/skills/token-reduce" 2>/dev/null || true)}"
 [[ -n $skill && -d $skill ]] || { echo "deploy: skill folder not found: ${skill:-$HOME/.claude/skills/token-reduce}" >&2; exit 1; }
+skill="$(cd "$skill" 2>/dev/null && pwd -P)" || { echo "deploy: cannot enter skill folder: $skill" >&2; exit 1; }
 bak=""
 tmp="$(mktemp -d)" || { echo 'deploy: could not create a temp folder' >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
