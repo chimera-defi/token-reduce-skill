@@ -235,6 +235,8 @@ for f in .local/bin/token-reduce-paths .local/bin/token-reduce-adaptive .local/b
   chk "deploy installed $f" test -x "$D/$f"
 done
 chk "deploy wrapper content" grep -q "$D/skill/scripts/token-reduce-paths.sh" "$D/.local/bin/token-reduce-paths"
+RH="$T/relhome"; (cd "$D" && SKILL_ROOT=skill HOME="$RH" bash "$S/deploy.sh" --apply >/dev/null)
+chk "deploy canonicalizes a relative SKILL_ROOT" bash -c 'grep -qF "$1/skill/scripts/token-reduce-paths.sh" "$2" && (cd / && "$2" >/dev/null 2>&1)' _ "$D" "$RH/.local/bin/token-reduce-paths"
 XH="$T/xhome"; SKILL_ROOT="$D/skill" HOME="$XH" bash "$S/deploy.sh" --apply >/dev/null
 chmod -x "$XH/.local/bin/token-reduce-paths"
 SKILL_ROOT="$D/skill" HOME="$XH" bash "$S/deploy.sh" --apply >/dev/null
