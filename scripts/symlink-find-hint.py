@@ -184,6 +184,9 @@ def segments(cmd):  # yields (words, the separator that ended them); $( ) and ` 
 
 
 LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "timeout")
+DURATION = re.compile(r"\+?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|"
+                       r"0[xX](?:[0-9a-fA-F]+(?:\.[0-9a-fA-F]*)?|\.[0-9a-fA-F]+)(?:[pP][+-]?\d+)?|"
+                       r"[iI][nN][fF](?:[iI][nN][iI][tT][yY])?)[smhd]?")
 
 
 def check(cmd, cwd=""):
@@ -217,7 +220,7 @@ def check(cmd, cwd=""):
             assign = n and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", seg[n - 1]) and all(
                 re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", seg[k]) or os.path.basename(seg[k]) in LEAD
                 for k in range(n - 1))
-            duration = re.fullmatch(r"\d+(?:\.\d+)?[smhd]?", seg[n - 1])
+            duration = DURATION.fullmatch(seg[n - 1])
             if os.path.basename(t) == "find" and (
                     n == 0 or seg[n - 1] in LEAD or assign or wrapped and duration):
                 i = n
