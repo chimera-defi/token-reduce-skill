@@ -42,6 +42,10 @@ chk "snippet tied counts sort by path" bash -c '[[ $1 == $'"'"'./a.txt\n./b.txt\
 printf 'def send_message(): pass\n' > "$R/"$'send\tmessage.py'
 chk "tab in filename reports full path" bash -c 'grep -qxF "$1" <<<"$2"' _ $'./send\tmessage.py' "$(run "$B/token-reduce-paths.sh" send message)"
 rm "$R/"$'send\tmessage.py'
+python3 -c 'import sys; open(sys.argv[1],"w").write("zebra x\n"*30000)' "$R/many.txt"
+out="$( (ulimit -f 512; cd "$R" && HOME="$H" "$B/token-reduce-snippet.sh" zebra) 2>"$T/err")"; rc=$?
+chk "snippet hit output is capped before the temp file" bash -c '[[ $1 == 0 && ! -s $3 && $2 == *./many.txt* && $(grep -c "^many.txt:" <<<"$2") == 40 ]]' _ "$rc" "$out" "$T/err"
+rm "$R/many.txt"
 chk "adaptive alias" grep -q './README.md' <<<"$(run "$B/token-reduce-adaptive.sh" quokka)"
 chk "verb arg" grep -q './README.md' <<<"$(run "$S/token-reduce.sh" paths quokka)"
 chk "verb snippet arg" grep -q '^src/session_send.py:1:def send_message' <<<"$(run "$S/token-reduce.sh" snippet send_message)"
