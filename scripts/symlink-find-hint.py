@@ -1,6 +1,15 @@
 #!/usr/bin/env python3
 """PreToolUse hook: hint when `find <symlinked dir>` (no trailing slash) returns nothing. Follows a literal `cd DIR` in the command."""
-import bisect, json, os, re, shlex, sys
+import sys
+
+try:
+    raw = sys.stdin.buffer.read()
+except BaseException:
+    sys.exit(0)
+if b"find" not in raw and b"\\u006" not in raw:
+    sys.exit(0)
+
+import bisect, json, os, re, shlex
 
 
 def expand(p):
@@ -732,7 +741,7 @@ def check(cmd, cwd=""):
 
 
 try:
-    data = json.load(sys.stdin)
+    data = json.loads(raw)
     if data.get("tool_name") == "Bash":
         cmd = str((data.get("tool_input") or {}).get("command", ""))
         # cheap exits first: this runs before every Bash call; very long commands are skipped
