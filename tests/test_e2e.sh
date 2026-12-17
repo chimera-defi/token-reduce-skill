@@ -332,6 +332,15 @@ chk "hook escaped ~ silent" test -z "$(bash_in 'find \\~/linkdir -name x')"
 chk "hook double-quoted ~ silent" test -z "$(bash_in 'find \"~/linkdir\" -name x')"
 chk "hook double-quoted \$HOME hints" grep -q additionalContext <<<"$(bash_in 'find \"$HOME/linkdir\" -name x')"
 chk "hook bash -c outer single \$HOME hints" grep -q additionalContext <<<"$(bash_in 'bash -c \u0027find \"$HOME/linkdir\"\u0027')"
+if python3 - "$H" "$S/symlink-find-hint.py" <<'PY'
+import json, os, subprocess, sys
+h, script = sys.argv[1], sys.argv[2]
+r, w = os.pipe(); os.close(r)
+p = subprocess.run([sys.executable, script], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "find ~/linkdir"}}).encode(), stdout=w, stderr=subprocess.PIPE, env={**os.environ, "HOME": h})
+os.close(w)
+sys.exit(0 if p.returncode == 0 and not p.stderr else 1)
+PY
+then ok "hook closed stdout rc0 silent"; else bad "hook closed stdout rc0 silent"; fi
 out="$(env -u HOME bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?
 chk "deploy unset HOME rc1 diagnostic" bash -c '[[ $1 == 1 && -z $2 && $(cat "$3") == "deploy: HOME is not set" ]]' _ "$rc" "$out" "$T/err"
 out="$(HOME= bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?

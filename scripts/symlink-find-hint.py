@@ -552,6 +552,10 @@ try:
         out = check(cmd, str(data.get("cwd") or "")) if "find" in cmd and len(cmd) <= 20000 else None
         if out:
             print(json.dumps(out))
+            sys.stdout.flush()
 except BaseException:
-    pass
+    try:  # a closed stdout must not make the hook fail or print at shutdown
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    except BaseException:
+        pass
 sys.exit(0)
