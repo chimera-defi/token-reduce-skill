@@ -170,6 +170,7 @@ SUB = "\x03"  # stands for what $( ) or ` ` prints: not known here
 LITD = "\x05"  # a dollar made literal by single quotes or a backslash
 LITB = "\x06"  # a backtick made literal by an escape in double quotes
 ACTB = "\x07"  # an active backtick inside a double-quoted word
+LITT = "\x08"  # a tilde made literal by quotes or a backslash
 
 
 def dquoted(s):  # mask syntax in a double-quoted string, keeping active expansions findable
@@ -188,6 +189,8 @@ def dquoted(s):  # mask syntax in a double-quoted string, keeping active expansi
             continue
         if c == "`":
             out.append(ACTB)
+        elif c == "~":
+            out.append(LITT)
         elif c in "()":
             out.append(c.translate(MASK))
         else:
