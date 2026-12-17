@@ -243,12 +243,7 @@ def plain(m):  # a quoted or escaped ( ) ` is text; a comment goes; the & of 2>&
         c = s[i]
         if c == "\\" and i + 1 < end:
             nxt = s[i + 1]
-            if nxt == "$":
-                buf.append("\x05")
-            elif nxt == "~":
-                buf.append("\\~")
-            else:
-                buf.append(c + nxt.translate(STRUCT))
+            buf.append({"$": "\x05", "~": "\\~"}.get(nxt, c + nxt.translate(STRUCT)))
             i += 2
             continue
         if c == "$" and i + 1 < end and s[i + 1] == "(":  # $( ) inside double quotes still runs
@@ -441,10 +436,8 @@ def skip_timeout(seg, i):
         if t in ("-k", "-s", "--kill-after", "--signal"):
             i += 2
             continue
-        if re.match(r"^-[ks].", t) or t.startswith("--kill-after=") or t.startswith("--signal="):
-            i += 1
-            continue
-        if t in ("-v", "--verbose", "--foreground", "--preserve-status"):
+        if t in ("-v", "--verbose", "--foreground", "--preserve-status") or re.match(
+                r"^-[ks].", t) or t.startswith(("--kill-after=", "--signal=")):
             i += 1
             continue
         if t.startswith("-"):
@@ -457,12 +450,11 @@ def skip_timeout(seg, i):
 
 def skip_nice(seg, i):
     i += 1
-    if i < len(seg):
-        t = seg[i]
-        if t in ("-n", "--adjustment"):
-            return i + 2
-        if re.match(r"^-(?:\d+|n.+)$", t) or t.startswith("--adjustment="):
-            return i + 1
+    t = seg[i] if i < len(seg) else ""
+    if t in ("-n", "--adjustment"):
+        return i + 2
+    if re.match(r"^-(?:\d+|n.+)$", t) or t.startswith("--adjustment="):
+        return i + 1
     return i
 
 
@@ -553,8 +545,7 @@ def command_start(seg):  # first command word after assignments and transparent 
             j = None if skip is None else (skip(seg, i, time_external) if name == "time" else skip(seg, i))
         if j is None or j <= i:
             return None
-        if name != "time" or time_external:
-            external = True
+        external = external or name != "time" or time_external
         i = j
         while i < len(seg) and assignment(seg[i]):
             i += 1
