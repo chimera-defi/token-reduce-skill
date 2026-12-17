@@ -123,6 +123,11 @@ def heredoc_openers(line, state=None):  # real, unquoted `<<delim` spans; not `<
             if c == "\\" and i + 1 < n:
                 i += 2
                 continue
+            if line.startswith("$'", i):  # ANSI-C quoting: a backslash escapes the next char
+                got = ansi_c_word(line, i + 2)
+                if got is not None:
+                    i = got[1]
+                    continue
             if c in "'\"":
                 quote = c
                 i += 1
@@ -205,7 +210,7 @@ def strip_heredocs(cmd):  # heredoc bodies are data, not commands
     return out
 
 
-TEXT = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*|[<>]&|&>""", re.S)
+TEXT = re.compile(r"""\\.|\$'(?:\\.|[^'\\])*'|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*|[<>]&|&>""", re.S)
 STRUCT = str.maketrans("()`$~", "\x01\x02\x04\x05\x06")  # masked structural chars and quoted $ / ~
 DQUOTE = str.maketrans("()`~", "\x01\x02\x04\x06")
 UNMASK = str.maketrans("\x01\x02\x04", "()`")
@@ -219,6 +224,13 @@ def plain(m):  # a quoted or escaped ( ) ` is text; a comment goes; the & of 2>&
         return ""
     if s[0] in "<>&":
         return s.replace("&", "")
+    if s.startswith("$'"):  # ANSI-C quoting: decode escapes, then keep the result literal
+        got = ansi_c_word(s, 2)
+        out = []
+        for ch in got[0] if got else s[2:-1]:
+            ch = ch.translate(STRUCT)
+            out.append("\\" + ch if ch in '"\\' else ch)
+        return '"' + "".join(out) + '"'
     if s[0] == "\\":
         c = s[1]
         if c == "$":
