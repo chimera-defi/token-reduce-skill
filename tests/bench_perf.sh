@@ -49,20 +49,13 @@ time_case() {
   : >"$times"
   local i rc=0
   local start end
-  for i in 1 2; do
-    if [[ -n $input ]]; then
-      "$@" <"$input" >"$out" 2>"$err"
-    else
-      "$@" >"$out" 2>"$err"
-    fi
-  done
+  run_once() {
+    if [[ -n $input ]]; then "$@" <"$input" >"$out" 2>"$err"; else "$@" >"$out" 2>"$err"; fi
+  }
+  for i in 1 2; do run_once "$@"; done
   for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21; do
     start=${EPOCHREALTIME/./}
-    if [[ -n $input ]]; then
-      "$@" <"$input" >"$out" 2>"$err"
-    else
-      "$@" >"$out" 2>"$err"
-    fi
+    run_once "$@"
     rc=$?
     end=${EPOCHREALTIME/./}
     printf '%s\n' "$((end-start))" >>"$times"
