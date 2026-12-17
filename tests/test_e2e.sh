@@ -287,6 +287,9 @@ chk "deploy backs up overwritten" test -f "$D"/backups/token-reduce-*/token-redu
 DL="$T/dangle"; mkdir -p "$DL/skill/scripts" "$DL/.local/bin"; cp "$D/skill/scripts/"* "$DL/skill/scripts/"; ln -s "$DL/nowhere" "$DL/.local/bin/token-reduce-paths"
 SKILL_ROOT="$DL/skill" HOME="$DL" bash "$S/deploy.sh" --apply >/dev/null 2>"$DL/err"; rc=$?
 chk "deploy replaces a dangling symlink" bash -c '[[ $1 == 0 && -f $2/.local/bin/token-reduce-paths && ! -L $2/.local/bin/token-reduce-paths ]]' _ "$rc" "$DL"
+FF="$T/fifohome"; mkdir -p "$FF/skill/scripts" "$FF/.local/bin"; cp "$D/skill/scripts/"* "$FF/skill/scripts/"; mkfifo "$FF/.local/bin/token-reduce-paths"
+SKILL_ROOT="$FF/skill" HOME="$FF" timeout 3 bash "$S/deploy.sh" --apply >/dev/null 2>"$FF/err"; rc=$?
+chk "deploy replaces a fifo without blocking" bash -c '[[ $1 == 0 && -f $2/.local/bin/token-reduce-paths && ! -p $2/.local/bin/token-reduce-paths ]]' _ "$rc" "$FF"
 python3 -c 'open("'"$R"'/late.dat","wb").write(b"quokka\n"+b"x\n"*40000+b"\0")'
 out="$(run "$B/token-reduce-snippet.sh" quokka 2>/dev/null)"
 chk "snippet: a binary-file warning is not listed as a path" bash -c 'l="${1%%$'"'"'\n\n'"'"'*}"; [[ $l == *./late.dat* && $l != *WARNING* ]]' _ "$out"; rm -f "$R/late.dat"
