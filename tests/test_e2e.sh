@@ -243,6 +243,7 @@ chk "hook # inside a word is not a comment" grep -q additionalContext <<<"$(bash
 chk "hook cd far/.. goes back the way it came" grep -q additionalContext <<<"$(bash_cwd "$H" 'cd far/.. && find linkdir')"
 chk "hook cd -P far/.. resolves the symlink physically" test -z "$(bash_cwd "$H" 'cd -P far/.. && find linkdir')"
 chk "hook cd option order picks the last of -L and -P" bash -c '[[ -z $1 && $2 == *additionalContext* ]]' _ "$(bash_cwd "$H" 'cd -L -P far/.. && find linkdir')" "$(bash_cwd "$H" 'cd -P -L far/.. && find linkdir')"
+chk "hook cd with two operands fails and leaves cwd alone" test -z "$(bash_cwd "$H/real" "cd $H extra; find linkdir")"
 chk "hook cd in a function body does not leak outward" test -z "$(bash_cwd "$H/real" "f() { cd $H; }; find linkdir")"
 chk "hook cd in a function body does not hide a later find" grep -q additionalContext <<<"$(bash_cwd "$H" "f() { cd real; }; find linkdir")"
 chk "hook multi-line function body does not leak" test -z "$(bash_cwd "$H/real" "f() {\ncd $H\n}\nfind linkdir")"

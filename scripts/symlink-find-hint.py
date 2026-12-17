@@ -618,7 +618,17 @@ def check(cmd, cwd=""):
         while seg and seg[0] in CONTROL:  # shell grammar keywords are not the command being run
             seg = seg[1:]
         if seg[:1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
-            args, physical, endopts, operands, bad = seg[1:], False, False, [], False
+            args, skip_next = [], False
+            for t in seg[1:]:  # redirections are not cd operands
+                if skip_next:
+                    skip_next = False
+                    continue
+                if re.match(r"^[0-9]*[<>]", t):
+                    if re.fullmatch(r"[0-9]*[<>]+", t):
+                        skip_next = True
+                    continue
+                args.append(t)
+            physical, endopts, operands, bad = False, False, [], False
             for t in args:  # bash cd accepts bundled -L/-P/-e only before the folder; the last of -L/-P wins
                 if not endopts:
                     if t == "--":
@@ -636,7 +646,7 @@ def check(cmd, cwd=""):
                 endopts = True
                 operands.append(t)
             # in a pipe or before `&` it runs in a subshell; options alone go home like a bare cd
-            if not bad and "-" not in operands and not lone:
+            if not bad and len(operands) <= 1 and "-" not in operands and not lone:
                 part = expand(operands[0] if operands else "~").translate(LIT_UNMASK)
                 cwd = os.path.join(cwd, part)
                 if "$" not in cwd and SUB not in cwd:  # an unknown folder stays unknown
