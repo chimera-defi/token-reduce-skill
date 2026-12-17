@@ -161,6 +161,8 @@ chk "hook timeout fractional duration find" grep -q additionalContext <<<"$(bash
 chk "hook timeout exponent and signed durations find" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in "timeout 1e2 find $H/linkdir")" "$(bash_in "timeout +5 find $H/linkdir")"
 chk "hook wrapper words as echo arguments are silent" bash -c '[[ -z $1 && -z $2 && -z $3 ]]' _ "$(bash_in "echo sudo find $H/linkdir")" "$(bash_in "echo timeout 5 find $H/linkdir")" "$(bash_in "printf env find $H/linkdir")"
 chk "hook sudo options still reach find" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in "sudo -E find $H/linkdir")" "$(bash_in "sudo -u root find $H/linkdir")"
+chk "hook sudo long non-running modes silent" bash -c '[[ -z $1 && -z $2 ]]' _ "$(bash_in 'sudo --version find ~/linkdir')" "$(bash_in 'sudo --list find ~/linkdir')"
+chk "hook sudo bundled options reaching find hint" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in 'sudo -Eu root find ~/linkdir')" "$(bash_in 'sudo -Hu root find ~/linkdir')"
 chk "hook env options still reach find" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in "env -i FOO=1 find $H/linkdir")" "$(bash_in "env -- FOO=1 find $H/linkdir")"
 chk "hook time nice command options still reach find" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* && $3 == *additionalContext* ]]' _ "$(bash_in "time -p find $H/linkdir")" "$(bash_in "nice -n5 find $H/linkdir")" "$(bash_in "command -- find $H/linkdir")"
 chk "hook if condition find hints" grep -q additionalContext <<<"$(bash_in "if find $H/linkdir; then :; fi")"

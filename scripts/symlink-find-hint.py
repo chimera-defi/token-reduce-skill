@@ -399,9 +399,11 @@ def skip_env(seg, i):
 
 def skip_sudo(seg, i):
     i += 1
-    one_short = "-ug hpCDRT rtU".replace(" ", "")
+    one_short = "ughpCDRTrtU"
+    modes = "vleVK"
     one_long = ("--user", "--group", "--host", "--prompt", "--close-from", "--chdir",
                 "--chroot", "--command-timeout", "--role", "--type", "--other-user")
+    mode_long = ("--version", "--help", "--list", "--validate", "--edit")
     while i < len(seg):
         t = seg[i]
         if t == "--":
@@ -411,6 +413,8 @@ def skip_sudo(seg, i):
             continue
         if t.startswith("--"):
             name = t.split("=", 1)[0]
+            if name in mode_long:
+                return None
             if "=" in t:
                 i += 1
             elif name in one_long:
@@ -419,14 +423,14 @@ def skip_sudo(seg, i):
                 i += 1
             continue
         if t.startswith("-") and t != "-":
-            if len(t) == 2 and t[1] in one_short:
-                i += 2
-            elif len(t) > 2 and t[1] in one_short:
-                i += 1
-            elif any(c in "vleVK" for c in t[1:]):  # validate/list/edit/version modes do not run it
+            if any(c in modes for c in t[1:]):  # validate/list/edit/version modes do not run it
                 return None
-            else:
-                i += 1
+            advance = 1
+            for k, ch in enumerate(t[1:], 1):
+                if ch in one_short:
+                    advance = 2 if k == len(t) - 1 else 1
+                    break
+            i += advance
             continue
         break
     return i
