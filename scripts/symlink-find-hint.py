@@ -303,7 +303,7 @@ def segments(cmd):  # yields (words, the separator that ended them); $( ) and ` 
 
 
 LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "timeout")
-CONTROL = ("if", "then", "elif", "else", "while", "until", "do", "{", "!")
+CONTROL = ("if", "then", "elif", "else", "while", "until", "do", "{", "!", "coproc")
 
 
 def function_name(t):  # bash is permissive here; the following () is what marks a definition
