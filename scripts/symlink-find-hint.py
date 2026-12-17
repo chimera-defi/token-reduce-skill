@@ -13,8 +13,7 @@ import bisect, json, os, re, shlex
 
 
 def expand(p):
-    p = re.sub(r"^\$\{?HOME\}?(?=/|$)", lambda m: os.environ.get("HOME", ""), p)
-    return os.path.expanduser(p)
+    return os.path.expanduser(re.sub(r"^\$\{?HOME\}?(?=/|$)", lambda m: os.environ.get("HOME", ""), p))
 
 
 def ansi_c_word(line, j):  # parse $'...' ANSI-C quoting starting after the opening quote
@@ -366,10 +365,6 @@ def assignment(t):
     return ASSIGN.match(t) is not None
 
 
-def is_duration(t):
-    return DURATION.fullmatch(t) is not None
-
-
 def skip_command_wrapper(seg, i):  # command(1) -v/-V only look up the command; only -p is transparent
     i += 1
     while i < len(seg) and seg[i].startswith("-") and seg[i] != "-":
@@ -461,7 +456,7 @@ def skip_timeout(seg, i):
         if t.startswith("-"):
             return None
         break
-    if i < len(seg) and is_duration(seg[i]):
+    if i < len(seg) and DURATION.fullmatch(seg[i]):
         return i + 1
     return None
 
@@ -587,13 +582,7 @@ def shell_c_command(seg, i):  # command string after a shell's -c option, if any
         if t.startswith("--"):
             if t in ("--help", "--version", "--dump-po-strings", "--dump-strings"):
                 return None
-            name = t.split("=", 1)[0]
-            if "=" in t:
-                j += 1
-            elif name in ("--rcfile", "--init-file"):
-                j += 2
-            else:
-                j += 1
+            j += 2 if t.split("=", 1)[0] in ("--rcfile", "--init-file") and "=" not in t else 1
             continue
         if t.startswith(("-", "+")):
             flags = t[1:]
