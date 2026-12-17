@@ -83,6 +83,8 @@ scan_paths() {  # rank file paths by how many query words they contain; returns 
   local r=${PIPESTATUS[0]}
   return "$r"
 }
+rank() { sort -s -t$'\t' -k1,1r -k2,2nr -k3 \
+  | awk -F'\t' -v top="$top" '{p=$3; for(i=4;i<=NF;i++) p=p "\t" $i; if(!seen[p]++ && n++ < top) print "./" p}'; }
 st=0
 if [[ $verb == paths ]]; then
   scan_paths > "$tmp"
@@ -94,9 +96,7 @@ if [[ $verb == paths ]]; then
       | sed 's/^\(\.\/\)\?\(.*\):\([0-9][0-9]*\)$/C\t\3\t\2/' >> "$tmp"
     merge_st "${PIPESTATUS[0]}"
   fi
-  list="$(set -o pipefail; sort -s -t$'\t' -k1,1r -k2,2nr -k3 "$tmp" \
-    | awk -F'\t' -v top="$top" '{p=$3; for(i=4;i<=NF;i++) p=p "\t" $i
-        if(!seen[p]++ && n++ < top) print "./" p}')"
+  list="$(set -o pipefail; rank < "$tmp")"
   outst=$?
   [[ $st -ne 0 || $outst -eq 0 ]] || st=$outst
 else
@@ -121,9 +121,7 @@ else
       fi
       merge_st "${PIPESTATUS[0]}"
       exit "$st"
-    } | sort -s -t$'\t' -k1,1r -k2,2nr -k3 \
-      | awk -F'\t' -v top="$top" '{p=$3; for(i=4;i<=NF;i++) p=p "\t" $i
-          if(!seen[p]++ && n++ < top) print "./" p}'
+    } | rank
   )"; st=$?
 fi
 if [[ -z $list ]]; then
