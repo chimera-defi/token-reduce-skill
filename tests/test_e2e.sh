@@ -336,6 +336,9 @@ chk "hook escaped \$HOME silent" test -z "$(bash_in 'find \\$HOME/linkdir -name 
 chk "hook escaped ~ silent" test -z "$(bash_in 'find \\~/linkdir -name x')"
 chk "hook double-quoted ~ silent" test -z "$(bash_in 'find \"~/linkdir\" -name x')"
 chk "hook double-quoted \$HOME hints" grep -q additionalContext <<<"$(bash_in 'find \"$HOME/linkdir\" -name x')"
+chk "hook double-quoted command substitution hints" grep -q additionalContext <<<"$(bash_in 'echo \"$(find ~/linkdir)\"')"
+chk "hook double-quoted backtick substitution hints" grep -q additionalContext <<<"$(bash_in 'echo \"`find ~/linkdir`\"')"
+chk "hook escaped command substitution in double quotes silent" test -z "$(bash_in 'echo \"\\$(find ~/linkdir)\"')"
 chk "hook bash -c outer single \$HOME hints" grep -q additionalContext <<<"$(bash_in 'bash -c \u0027find \"$HOME/linkdir\"\u0027')"
 if python3 - "$H" "$S/symlink-find-hint.py" <<'PY'
 import json, os, subprocess, sys

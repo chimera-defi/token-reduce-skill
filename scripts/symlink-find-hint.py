@@ -184,23 +184,61 @@ def plain(m):  # a quoted or escaped ( ) ` is text; a comment goes; the & of 2>&
         return s.translate(STRUCT)
     if s[0] == "'":  # single quotes: nothing expands, not even $HOME or ~
         return s.translate(STRUCT)
-    out, i, end = ['"'], 1, len(s) - 1  # double quotes: ~ stays literal; $ expands unless escaped
+    out, buf, i, end = [], [], 1, len(s) - 1  # double quotes: ~ stays literal; $ expands unless escaped
+    def flush():
+        if buf:
+            out.append('"' + "".join(buf) + '"')
+            buf.clear()
     while i < end:
         c = s[i]
         if c == "\\" and i + 1 < end:
             nxt = s[i + 1]
             if nxt == "$":
-                out.append("\x05")
+                buf.append("\x05")
             elif nxt == "~":
-                out.append("\\~")
+                buf.append("\\~")
             else:
-                out.append(c + nxt.translate(STRUCT))
+                buf.append(c + nxt.translate(STRUCT))
             i += 2
             continue
-        out.append(c.translate(DQUOTE))
+        if c == "$" and i + 1 < end and s[i + 1] == "(":  # $( ) inside double quotes still runs
+            k, depth = i + 2, 1
+            while k < end and depth:
+                ch = s[k]
+                if ch == "\\" and k + 1 < end:
+                    k += 2
+                    continue
+                if ch == "'":
+                    q = s.find("'", k + 1, end)
+                    if q >= 0:
+                        k = q + 1
+                        continue
+                depth += ch == "("
+                depth -= ch == ")"
+                k += 1
+            if depth == 0:
+                flush()
+                out.append("$(" + TEXT.sub(plain, s[i + 2:k - 1]) + ")")
+                i = k
+                continue
+        if c == "`":  # backticks inside double quotes also run
+            k = i + 1
+            while k < end:
+                if s[k] == "\\" and k + 1 < end:
+                    k += 2
+                    continue
+                if s[k] == "`":
+                    break
+                k += 1
+            if k < end:
+                flush()
+                out.append("`" + TEXT.sub(plain, s[i + 1:k]) + "`")
+                i = k + 1
+                continue
+        buf.append(c.translate(DQUOTE))
         i += 1
-    out.append('"')
-    return "".join(out)
+    flush()
+    return "".join(out) if out else '""'
 
 
 def segments(cmd):  # yields (words, the separator that ended them); $( ) and ` ` are scopes like ( )
