@@ -55,8 +55,11 @@ def heredoc_word(line, j):  # parse a heredoc delimiter word with shell quote re
     return "".join(out), j
 
 
-def heredoc_openers(line):  # real, unquoted `<<delim` spans; not `<<<`, quoted text, or arithmetic shifts
-    spans, i, n, quote, frames = [], 0, len(line), None, []
+def heredoc_openers(line, state=None):  # real, unquoted `<<delim` spans; not `<<<`, quoted text, or arithmetic shifts
+    if state is None:
+        state = [None, []]
+    spans, i, n = [], 0, len(line)
+    quote, frames = state
     while i < n:
         c = line[i]
         if quote == "'":
@@ -128,17 +131,18 @@ def heredoc_openers(line):  # real, unquoted `<<delim` spans; not `<<<`, quoted 
                 i = stop
                 continue
         i += 1
+    state[0], state[1] = quote, frames
     return spans
 
 
 def strip_heredocs(cmd):  # heredoc bodies are data, not commands
-    lines, exact, tabs, out, i = cmd.split("\n"), {}, {}, [], 0
+    lines, exact, tabs, out, i, state = cmd.split("\n"), {}, {}, [], 0, [None, []]
     for n, line in enumerate(lines):
         exact.setdefault(line, []).append(n)
         tabs.setdefault(line.lstrip("\t"), []).append(n)
     while i < len(lines):
         line, end, spans = lines[i], i, []
-        for start, stop, delim, dash in heredoc_openers(line):
+        for start, stop, delim, dash in heredoc_openers(line, state):
             closes = (tabs if dash else exact).get(delim, [])
             k = bisect.bisect_right(closes, end)
             if k < len(closes):  # an opener that never closes is not a heredoc

@@ -186,6 +186,8 @@ chk "hook heredoc inside \$( ) silent" test -z "$(bash_in 'x=$(cat <<EOF\nfind ~
 chk "hook heredoc after an unclosed << on the same line silent" test -z "$(bash_in 'echo \"a << b\"; cat <<EOF\nfind ~/linkdir\nEOF')"
 chk "hook find between two heredoc bodies silent" test -z "$(bash_in 'cat <<A <<B\nx\nA\nfind ~/linkdir\nB')"
 chk "hook heredoc after a quoted << silent" test -z "$(bash_in 'echo \"a << b\"\ncat <<EOF\nfind ~/linkdir\nEOF')"
+chk "hook multiline single-quoted << is not a heredoc" grep -q additionalContext <<<"$(bash_in "echo 'line1\\n<<EOF\\nline3'\\nfind $H/linkdir\\nEOF")"
+chk "hook multiline double-quoted << is not a heredoc" grep -q additionalContext <<<"$(bash_in "echo \\\"line1\\n<<EOF\\nline3\\\"\\nfind $H/linkdir\\nEOF")"
 chk "hook closed first of two heredocs silent" test -z "$(bash_in 'cat <<A <<B\nfind ~/linkdir\nA\nx')"
 chk "hook space-padded heredoc delimiter line does not close it" test -z "$(bash_in 'cat <<EOF\n EOF\nfind '"$H"'/linkdir\nEOF')"
 chk "hook trailing-space heredoc delimiter line does not close it" test -z "$(bash_in 'cat <<EOF\nEOF \nfind '"$H"'/linkdir\nEOF')"
