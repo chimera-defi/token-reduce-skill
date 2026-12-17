@@ -108,9 +108,7 @@ def heredoc_word(line, j):  # parse a heredoc delimiter word with shell quote re
     return "".join(out), j
 
 
-def heredoc_openers(line, state=None):  # real, unquoted `<<delim` spans; not `<<<`, quoted text, or arithmetic shifts
-    if state is None:
-        state = [None, []]
+def heredoc_openers(line, state):  # real, unquoted `<<delim` spans; not `<<<`, quoted text, or arithmetic shifts
     spans, i, n = [], 0, len(line)
     quote, frames = state
     while i < n:
@@ -143,16 +141,13 @@ def heredoc_openers(line, state=None):  # real, unquoted `<<delim` spans; not `<
                 continue
             if c == "#" and (i == 0 or line[i - 1] in " \t\n;&|()"):
                 break
+        astart = None
         if line.startswith("$((", i):
-            d, j = 2, i + 3
-            while j < n and d:
-                d += line[j] == "("
-                d -= line[j] == ")"
-                j += 1
-            i = j
-            continue
-        if quote is None and line.startswith("((", i) and (i == 0 or line[i - 1] in " \t\n;&|()"):
-            d, j = 2, i + 2
+            astart = i + 3
+        elif quote is None and line.startswith("((", i) and (i == 0 or line[i - 1] in " \t\n;&|()"):
+            astart = i + 2
+        if astart is not None:
+            d, j = 2, astart
             while j < n and d:
                 d += line[j] == "("
                 d -= line[j] == ")"
@@ -558,6 +553,10 @@ def skip_xargs(seg, i):  # common GNU xargs options; unknown forms fail closed
     return i
 
 
+SKIP = {"command": skip_command_wrapper, "env": skip_env, "sudo": skip_sudo,
+        "timeout": skip_timeout, "nice": skip_nice, "time": skip_time, "xargs": skip_xargs}
+
+
 def command_start(seg):  # first command word after assignments and transparent wrappers
     i = 0
     while i < len(seg) and assignment(seg[i]):
@@ -570,22 +569,9 @@ def command_start(seg):  # first command word after assignments and transparent 
             return i
         if name in ("rtk", "proxy"):
             j = i + 1
-        elif name == "command":
-            j = skip_command_wrapper(seg, i)
-        elif name == "env":
-            j = skip_env(seg, i)
-        elif name == "sudo":
-            j = skip_sudo(seg, i)
-        elif name == "timeout":
-            j = skip_timeout(seg, i)
-        elif name == "nice":
-            j = skip_nice(seg, i)
-        elif name == "time":
-            j = skip_time(seg, i, time_external)
-        elif name == "xargs":
-            j = skip_xargs(seg, i)
         else:
-            j = None
+            skip = SKIP.get(name)
+            j = None if skip is None else (skip(seg, i, time_external) if name == "time" else skip(seg, i))
         if j is None or j <= i:
             return None
         if name != "time" or time_external:
@@ -680,8 +666,6 @@ def check(cmd, cwd=""):
                 fn = None
             continue
 
-        if not opened_inline:
-            seg = raw
         while seg and seg[0] in CONTROL:  # shell grammar keywords are not the command being run
             seg = seg[1:]
         if seg[:1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
