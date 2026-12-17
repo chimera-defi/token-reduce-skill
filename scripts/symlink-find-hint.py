@@ -224,6 +224,196 @@ def function_form(seg, nxt):  # "header" starts f() or function f; "inline" is f
     return ""
 
 
+ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+DURATION = re.compile(
+    r"(?:\+?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+    r"|0[xX](?:[0-9a-fA-F]+(?:\.[0-9a-fA-F]*)?|\.[0-9a-fA-F]+)(?:[pP][+-]?\d+)?)"
+    r"|\+?(?i:inf(?:inity)?))[smhd]?")
+
+
+def assignment(t):
+    return ASSIGN.match(t) is not None
+
+
+def is_duration(t):
+    return DURATION.fullmatch(t) is not None
+
+
+def skip_command_wrapper(seg, i):  # command(1) -v/-V only look up the command
+    i += 1
+    while i < len(seg) and seg[i].startswith("-") and seg[i] != "-":
+        if seg[i] == "--":
+            return i + 1
+        if seg[i] in ("-v", "-V"):
+            return None
+        if seg[i] != "-p":
+            return None
+        i += 1
+    return i
+
+
+def skip_env(seg, i):
+    i += 1
+    long_one = ("--unset", "--chdir", "--split-string")
+    while i < len(seg):
+        t = seg[i]
+        if t == "--":
+            return i + 1
+        if t == "-" or assignment(t):
+            i += 1
+            continue
+        if t in ("-i", "-0", "-v", "--ignore-environment", "--null", "--debug",
+                 "--list-signal-handling", "--block-signal", "--default-signal", "--ignore-signal"):
+            i += 1
+            continue
+        if t in ("-u", "-C", "-S") or t in long_one:
+            i += 2
+            continue
+        if re.match(r"^-[uCS].", t) or any(t.startswith(x + "=") for x in long_one) or any(
+                t.startswith(x + "=") for x in ("--block-signal", "--default-signal", "--ignore-signal")):
+            i += 1
+            continue
+        if t.startswith("-"):
+            return None
+        break
+    return i
+
+
+def skip_sudo(seg, i):
+    i += 1
+    one_short = "-ug hpCDRT rtU".replace(" ", "")
+    one_long = ("--user", "--group", "--host", "--prompt", "--close-from", "--chdir",
+                "--chroot", "--command-timeout", "--role", "--type", "--other-user")
+    while i < len(seg):
+        t = seg[i]
+        if t == "--":
+            return i + 1
+        if assignment(t):
+            i += 1
+            continue
+        if t.startswith("--"):
+            name = t.split("=", 1)[0]
+            if "=" in t:
+                i += 1
+            elif name in one_long:
+                i += 2
+            else:
+                i += 1
+            continue
+        if t.startswith("-") and t != "-":
+            if len(t) == 2 and t[1] in one_short:
+                i += 2
+            elif len(t) > 2 and t[1] in one_short:
+                i += 1
+            elif any(c in "vleVK" for c in t[1:]):  # validate/list/edit/version modes do not run it
+                return None
+            else:
+                i += 1
+            continue
+        break
+    return i
+
+
+def skip_timeout(seg, i):
+    i += 1
+    while i < len(seg):
+        t = seg[i]
+        if t == "--":
+            i += 1
+            break
+        if t in ("-k", "-s", "--kill-after", "--signal"):
+            i += 2
+            continue
+        if re.match(r"^-[ks].", t) or t.startswith("--kill-after=") or t.startswith("--signal="):
+            i += 1
+            continue
+        if t in ("-v", "--verbose", "--foreground", "--preserve-status"):
+            i += 1
+            continue
+        if t.startswith("-"):
+            return None
+        break
+    if i < len(seg) and is_duration(seg[i]):
+        return i + 1
+    return None
+
+
+def skip_nice(seg, i):
+    i += 1
+    if i < len(seg):
+        t = seg[i]
+        if t in ("-n", "--adjustment"):
+            return i + 2
+        if re.match(r"^-(?:\d+|n.+)$", t) or t.startswith("--adjustment="):
+            return i + 1
+    return i
+
+
+def skip_time(seg, i):
+    i += 1
+    while i < len(seg) and seg[i] == "-p":
+        i += 1
+    return i
+
+
+def skip_xargs(seg, i):  # common GNU xargs options; unknown forms fail closed
+    i += 1
+    one = ("-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter",
+           "--max-lines", "--max-args", "--max-procs", "--max-chars", "--process-slot-var")
+    noarg = ("-0", "-o", "-p", "-r", "-t", "-x", "-e", "-i", "--null", "--open-tty",
+             "--interactive", "--no-run-if-empty", "--verbose", "--exit", "--show-limits")
+    while i < len(seg):
+        t = seg[i]
+        if t == "--":
+            return i + 1
+        if t in one:
+            i += 2
+            continue
+        if t in noarg or re.match(r"^-[adEILnPs].", t) or any(t.startswith(x + "=") for x in one):
+            i += 1
+            continue
+        if t.startswith("-"):
+            return None
+        break
+    return i
+
+
+def command_index(seg):  # first command word after assignments and transparent wrappers
+    i = 0
+    while i < len(seg) and assignment(seg[i]):
+        i += 1
+    while i < len(seg):
+        name = os.path.basename(seg[i])
+        if name == "find":
+            return i
+        if name not in LEAD:
+            return None
+        if name in ("rtk", "proxy"):
+            j = i + 1
+        elif name == "command":
+            j = skip_command_wrapper(seg, i)
+        elif name == "env":
+            j = skip_env(seg, i)
+        elif name == "sudo":
+            j = skip_sudo(seg, i)
+        elif name == "timeout":
+            j = skip_timeout(seg, i)
+        elif name == "nice":
+            j = skip_nice(seg, i)
+        elif name == "time":
+            j = skip_time(seg, i)
+        elif name == "xargs":
+            j = skip_xargs(seg, i)
+        else:
+            j = None
+        if j is None or j <= i:
+            return None
+        i = j
+        while i < len(seg) and assignment(seg[i]):
+            i += 1
+    return None
+
+
 def check(cmd, cwd=""):
     cmd = re.sub(r"^\s*rtk\s+(proxy\s+)?", "", cmd)
     stack, sep = [], ""
@@ -305,17 +495,7 @@ def check(cmd, cwd=""):
                 inner = check(seg[i + 1], cwd)
                 if inner:
                     return inner
-        i, wrapped = None, False
-        for n, t in enumerate(seg):  # find at command position; a number only counts after a wrapper: `timeout 5 find`
-            assign = n and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", seg[n - 1]) and all(
-                re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", seg[k]) or os.path.basename(seg[k]) in LEAD
-                for k in range(n - 1))
-            duration = re.fullmatch(r"(?:\d+(?:\.\d*)?|\.\d+)[smhd]?", seg[n - 1])
-            if os.path.basename(t) == "find" and (
-                    n == 0 or seg[n - 1] in LEAD or assign or wrapped and duration):
-                i = n
-                break
-            wrapped = wrapped or os.path.basename(t) in LEAD
+        i = command_index(seg)
         if i is None or any(a in ("-L", "-H", "-follow") for a in seg):
             continue
         for a in seg[i + 1:]:
