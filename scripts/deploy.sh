@@ -52,11 +52,11 @@ for dst in "${dsts[@]}"; do
 done
 for i in "${!srcs[@]}"; do
   src="${srcs[$i]}"; dst="${dsts[$i]}"
-  if [[ -f $dst && -x $dst ]] && cmp -s "$src" "$dst"; then continue; fi
+  if [[ -f $dst ]] && cmp -s "$src" "$dst"; then
+    [[ -x $dst ]] && continue
+    if [[ $mode == --dry-run ]]; then echo "== $dst (not executable)"; continue; fi
+  fi
   if [[ $mode == --dry-run ]]; then
-    if [[ -f $dst ]] && cmp -s "$src" "$dst"; then
-      echo "== $dst (not executable)"; continue
-    fi
     echo "== $dst"; diff -u "$([[ -f $dst ]] && echo "$dst" || echo /dev/null)" "$src" || true; continue
   fi
   if [[ -e $dst || -L $dst ]]; then
