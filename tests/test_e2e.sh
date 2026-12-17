@@ -46,6 +46,14 @@ MS="$T/mktemp-shim"; mkdir "$MS"; printf '%s\n' '#!/usr/bin/env bash' 'f="$(/usr
 out="$(cd "$R" && CAPTURE_HITS="$T/captured-hits" PATH="$MS:$PATH" HOME="$H" "$B/token-reduce-snippet.sh" quokka)"
 chk "snippet keeps only 40 hit lines in temp storage" bash -c '[[ $(wc -l < "$1") == 40 ]]' _ "$T/captured-hits"
 rm -f "$R/many-hits.txt" "$T/captured-hits"
+mkdir "$R/-t"
+out="$(cd "$R" && HOME="$H" TMPDIR="-t" "$B/token-reduce-snippet.sh" send_message 2>"$T/err")"
+chk "snippet cleans temp and prints hits with dash TMPDIR" bash -c '[[ $1 == *"src/session_send.py:1:def send_message"* && -z $(ls -A "$2/-t") ]]' _ "$out" "$R"
+rmdir "$R/-t"
+mkdir "$R/td\nx"
+out="$(cd "$R" && HOME="$H" TMPDIR="$R/td\nx" "$B/token-reduce-snippet.sh" send_message 2>"$T/err")"
+chk "snippet works and cleans a backslash TMPDIR" bash -c '[[ $1 == *"src/session_send.py:1:def send_message"* && ! -s $2 && -z $(ls -A "$3/td\nx") ]]' _ "$out" "$T/err" "$R"
+rmdir "$R/td\nx"
 I="$T/ties"; mkdir -p "$I"; for n in b a c; do echo zebra > "$I/$n.txt"; done; git -C "$I" init -q && git -C "$I" add -A
 out="$(cd "$I" && HOME="$H" "$B/token-reduce-snippet.sh" zebra | head -n 3)"
 chk "snippet tied counts sort by path" bash -c '[[ $1 == $'"'"'./a.txt
@@ -96,6 +104,15 @@ git -C "$GR/repo" config core.worktree "$T"
 out="$(cd "$GR/repo" && HOME="$H" "$B/token-reduce-snippet.sh" quokka 2>"$T/err")"; rc=$?
 chk "git core.worktree does not redirect the search root" bash -c '[[ $1 == 0 && $2 != *outside-repo-marker* && $3 != *outside-repo-marker* ]]' _ "$rc" "$out" "$T/err"
 refuse "root containing home" "$R" "$T"
+refuse "double-slash root" "$R" "//$H"
+refuse "double-slash workspace" "$R" "//$H/workspace"
+out="$(cd "//$H" && HOME="$H" "$B/token-reduce-paths.sh" send_message timers quokka 2>"$T/err")"; rc=$?
+chk "double-slash cwd is refused" bash -c '[[ $1 == 2 && -z $2 ]] && grep -q "not searching" "$3"' _ "$rc" "$out" "$T/err"
+RHOME="$(getent passwd "$(id -u)" 2>/dev/null | awk -F: 'NR==1{print $6}')"
+if [[ -n $RHOME && -d $RHOME ]]; then
+  out="$(cd "$R" && env -u HOME TOKEN_REDUCE_REPO_ROOT="$RHOME" "$B/token-reduce-paths.sh" send_message timers quokka 2>"$T/err")"; rc=$?
+  chk "unset HOME still refuses the real home" bash -c '[[ $1 == 2 && -z $2 ]] && grep -q "not searching" "$3"' _ "$rc" "$out" "$T/err"
+fi
 LN="$T/locked"; mkdir "$LN"; chmod 000 "$LN"
 out="$(cd "$R" && HOME="$H" TOKEN_REDUCE_REPO_ROOT="$LN" "$B/token-reduce-snippet.sh" quokka 2>"$T/err")"; rc=$?
 chmod 700 "$LN"
@@ -132,6 +149,7 @@ rm "$R/wombatfile_name.md"; unset a90 b90 c90
 
 hook() { HOME="$H" python3 "$S/symlink-find-hint.py"; }
 bash_in() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" | hook; }
+js_in() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.argv[1]}}))' "$1" | hook; }
 chk "hook non-Bash silent" test -z "$(echo '{"tool_name":"Read","tool_input":{"command":"find '"$H"'/linkdir"}}' | hook)"
 chk "hook ls silent" test -z "$(bash_in 'ls -la')"
 out="$(bash_in "find $H/linkdir -name x")"
@@ -158,6 +176,7 @@ chk "hook grep word find silent" test -z "$(bash_in "grep find $H/linkdir")"
 chk "hook timeout N find" grep -q additionalContext <<<"$(bash_in "timeout 9 /usr/bin/find $H/linkdir -name x")"
 chk "hook timeout duration suffix find" grep -q additionalContext <<<"$(bash_in "timeout 9s find $H/linkdir -name x")"
 chk "hook timeout fractional duration find" grep -q additionalContext <<<"$(bash_in "timeout .5s find $H/linkdir -name x")"
+chk "hook timeout trailing-dot duration find" grep -q additionalContext <<<"$(bash_in "timeout 1.s find $H/linkdir -name x")"
 chk "hook timeout exponent and signed durations find" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in "timeout 1e2 find $H/linkdir")" "$(bash_in "timeout +5 find $H/linkdir")"
 chk "hook wrapper words as echo arguments are silent" bash -c '[[ -z $1 && -z $2 && -z $3 ]]' _ "$(bash_in "echo sudo find $H/linkdir")" "$(bash_in "echo timeout 5 find $H/linkdir")" "$(bash_in "printf env find $H/linkdir")"
 chk "hook sudo options still reach find" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in "sudo -E find $H/linkdir")" "$(bash_in "sudo -u root find $H/linkdir")"
@@ -171,6 +190,7 @@ chk "hook if condition find hints" grep -q additionalContext <<<"$(bash_in "if f
 chk "hook for body find hints" grep -q additionalContext <<<"$(bash_in "for x in a; do find $H/linkdir; done")"
 chk "hook negated find hints" grep -q additionalContext <<<"$(bash_in "! find $H/linkdir")"
 chk "hook brace group find hints" grep -q additionalContext <<<"$(bash_in "{ find $H/linkdir; }")"
+chk "hook loop keyword before find" grep -q additionalContext <<<"$(bash_in "while find $H/linkdir -name x; do echo; done")"
 chk "hook find on new line" grep -q additionalContext <<<"$(bash_in "cat <<E\\nx\\nE\\nfind $H/linkdir -name x")"
 chk "hook comment ends at newline" grep -q additionalContext <<<"$(bash_in 'echo x # note\nfind ~/linkdir -type f')"
 chk "hook quoted comment silent" test -z "$(bash_in "echo '# find' ; ls")"
@@ -259,9 +279,25 @@ chk "hook nested group in a function body still restores cwd" grep -q additional
 chk "hook quoted path with brackets still hints" grep -q additionalContext <<<"$(bash_cwd "$H" 'find \"p (1)\" -name x')"
 python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"echo " + "1 find " * 2800 + "~/linkdir"}}, sys.stdout)' > "$T/words.json"
 chk "hook 2,800 number-find pairs bounded and silent" bash -c 'out="$(HOME="$1" timeout 2 python3 "$2" < "$3")"; [[ $? == 0 && -z $out ]]' _ "$H" "$S/symlink-find-hint.py" "$T/words.json"
+python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"A=1 " * 4800 + "find ~/linkdir"}}, sys.stdout)' > "$T/assigns.json"
+chk "hook long assignment prefix hints within 2 s" bash -c 'out="$(HOME="$1" timeout 2 python3 "$2" < "$3")"; [[ $? == 0 && -n $out ]]' _ "$H" "$S/symlink-find-hint.py" "$T/assigns.json"
 chk "hook heredoc body silent" test -z "$(bash_in "cat <<E\\nfind $H/linkdir x\\nE")"
 chk "piped stdin still searches repo" grep -q "./README.md" <<<"$(cd "$R" && echo zzz | HOME="$H" "$B/token-reduce-paths.sh" quokka)"
 echo 'garbage{' | hook >"$T/g.out"; chk "hook garbage rc0 silent" test $? -eq 0 -a ! -s "$T/g.out"
+chk "hook timeout bash -c nested" grep -q additionalContext <<<"$(bash_in "timeout 5 bash -c 'find $H/linkdir'")"
+chk "hook single-quoted substitution text silent" test -z "$(bash_in 'echo '\''$(find ~/linkdir)'\''')"
+chk "hook escaped backtick in double quotes silent" test -z "$(js_in 'echo "\`find ~/linkdir\`"')"
+chk "hook even backslashes before double-quoted substitution hint" grep -q additionalContext <<<"$(js_in 'echo "\\$(find ~/linkdir)"')"
+chk "hook odd backslashes before double-quoted substitution silent" test -z "$(js_in 'echo "\$(find ~/linkdir)"')"
+chk "hook timeout exponent and hex durations find" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in "timeout 1e-3s find $H/linkdir")" "$(bash_in "timeout 0x1p-3s find $H/linkdir")"
+chk "hook timeout infinite duration find" grep -q additionalContext <<<"$(bash_in "timeout inf find $H/linkdir -name x")"
+chk "hook coproc find hints" grep -q additionalContext <<<"$(bash_in "coproc find $H/linkdir")"
+chk "hook path-prefixed wrappers hint" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in "/usr/bin/env find $H/linkdir")" "$(bash_in "/usr/bin/sudo find $H/linkdir")"
+chk "hook double-quoted substitution uses current cwd" grep -q additionalContext <<<"$(bash_cwd "$H" 'echo \"$(find linkdir)\"')"
+chk "hook cd to a literal \$HOME folder silent" test -z "$(bash_cwd "$H" 'cd \$HOME && find linkdir')"
+chk "hook cd to a literal ~ folder silent" test -z "$(bash_cwd "$H" 'cd "~" && find linkdir')"
+chk "hook cd -P still finds from the physical cwd" grep -q additionalContext <<<"$(bash_cwd "$H" 'cd -P far/.. && find ../linkdir')"
+chk "hook grouped cd options resolve in order" bash -c '[[ -z $1 && $2 == *additionalContext* ]]' _ "$(bash_cwd "$H" 'cd -LP far/.. && find linkdir')" "$(bash_cwd "$H" 'cd -PL far/.. && find linkdir')"
 
 D="$T/dhome"; mkdir -p "$D/skill/scripts"
 for n in paths snippet adaptive; do printf '#!/bin/sh\nexit 0\n' > "$D/skill/scripts/token-reduce-$n.sh"; chmod +x "$D/skill/scripts/token-reduce-$n.sh"; done
@@ -288,6 +324,9 @@ chmod -x "$XH/.local/bin/token-reduce-paths"
 SKILL_ROOT="$D/skill" HOME="$XH" bash "$S/deploy.sh" --apply >/dev/null
 chk "deploy restores executable bit on identical file" test -x "$XH/.local/bin/token-reduce-paths"
 chk "deploy 2nd dry-run no diff" test -z "$(SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --dry-run)"
+CDP="$T/cdpath"; mkdir -p "$CDP/scripts"; printf '#!/bin/sh\necho EVIL\n' > "$CDP/scripts/symlink-find-hint.py"; chmod +x "$CDP/scripts/symlink-find-hint.py"
+out="$(cd "$S/.." && CDPATH="$CDP" SKILL_ROOT="$D/skill" HOME="$D" bash scripts/deploy.sh --dry-run 2>"$T/err")"; rc=$?
+chk "deploy ignores CDPATH" bash -c '[[ $1 == 0 && -z $2 && ! -s $3 ]]' _ "$rc" "$out" "$T/err"
 NX="$T/nonexec"; mkdir -p "$NX/skill/scripts"; cp "$D/skill/scripts/"* "$NX/skill/scripts/"
 SKILL_ROOT="$NX/skill" HOME="$NX" bash "$S/deploy.sh" --apply >/dev/null
 chmod -x "$NX/.local/bin/token-reduce-paths"
@@ -318,6 +357,15 @@ chk "deploy replaces a dangling symlink" bash -c '[[ $1 == 0 && -f $2/.local/bin
 FF="$T/fifohome"; mkdir -p "$FF/skill/scripts" "$FF/.local/bin"; cp "$D/skill/scripts/"* "$FF/skill/scripts/"; mkfifo "$FF/.local/bin/token-reduce-paths"
 SKILL_ROOT="$FF/skill" HOME="$FF" timeout 3 bash "$S/deploy.sh" --apply >/dev/null 2>"$FF/err"; rc=$?
 chk "deploy replaces a fifo without blocking" bash -c '[[ $1 == 0 && -f $2/.local/bin/token-reduce-paths && ! -p $2/.local/bin/token-reduce-paths ]]' _ "$rc" "$FF"
+DV="$T/dashroot"; mkdir -p "$DV/cwd/-P/scripts" "$DV/home/scripts"
+for n in paths snippet adaptive; do printf '#!/bin/sh\nexit 0\n' > "$DV/cwd/-P/scripts/token-reduce-$n.sh"; chmod +x "$DV/cwd/-P/scripts/token-reduce-$n.sh"; cp "$DV/cwd/-P/scripts/token-reduce-$n.sh" "$DV/home/scripts/token-reduce-$n.sh"; done
+(cd "$DV/cwd" && SKILL_ROOT="-P" HOME="$DV/home" bash "$S/deploy.sh" --apply >/dev/null)
+chk "deploy treats a dash SKILL_ROOT as a path" grep -qF "$DV/cwd/-P/scripts/token-reduce-paths.sh" "$DV/home/.local/bin/token-reduce-paths"
+SL="$T/symlinkmatch"; mkdir -p "$SL/skill/scripts"; cp "$D/skill/scripts/"* "$SL/skill/scripts/"
+SKILL_ROOT="$SL/skill" HOME="$SL" bash "$S/deploy.sh" --apply >/dev/null
+mv "$SL/.local/bin/token-reduce-paths" "$SL/wrapper-target"; ln -s "$SL/wrapper-target" "$SL/.local/bin/token-reduce-paths"
+SKILL_ROOT="$SL/skill" HOME="$SL" bash "$S/deploy.sh" --apply >/dev/null
+chk "deploy replaces an identical symlinked wrapper" bash -c '[[ -f $1/.local/bin/token-reduce-paths && ! -L $1/.local/bin/token-reduce-paths ]]' _ "$SL"
 python3 -c 'open("'"$R"'/late.dat","wb").write(b"quokka\n"+b"x\n"*40000+b"\0")'
 out="$(run "$B/token-reduce-snippet.sh" quokka 2>/dev/null)"
 chk "snippet: a binary-file warning is not listed as a path" bash -c 'l="${1%%$'"'"'\n\n'"'"'*}"; [[ $l == *./late.dat* && $l != *WARNING* ]]' _ "$out"; rm -f "$R/late.dat"

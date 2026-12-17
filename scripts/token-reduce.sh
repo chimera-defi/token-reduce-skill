@@ -2,6 +2,7 @@
 # token-reduce: path finder. Verbs: paths, snippet. Deps: bash, rg, coreutils, git.
 set -u
 export LC_ALL=C
+unset CDPATH
 usage() { echo "usage: token-reduce-paths <words...> | token-reduce-snippet <words...>
 Lists up to 20 candidate files, 10 plus file:line hits for snippet (paths are ./rel to the repo root)."; }
 name="$(basename "$0")"; verb=""
@@ -52,9 +53,20 @@ if [[ -z $root ]]; then
   while [[ $d != / ]] && ! is_repo_root "$d"; do d="$(dirname "$d")"; done
   is_repo_root "$d" && root="$d"
 fi
+canon() { local p="$1"; while [[ $p == //* ]]; do p=${p#/}; done; printf '%s' "$p"; }
 root="$(cd -- "$root" 2>/dev/null && pwd -P)" || { echo 'token-reduce: cannot enter the search root' >&2; exit 2; }
-home=""; [[ -n ${HOME:-} ]] && { home="$(cd -- "$HOME" 2>/dev/null && pwd -P)" || home="$HOME"; }
+root="$(canon "$root")"
+home=""
+if [[ -n ${HOME:-} ]]; then
+  home="$(cd -- "$HOME" 2>/dev/null && pwd -P)" || home="$HOME"
+else
+  h="$(printf '%s' ~)"
+  [[ -n $h ]] || h="$(getent passwd "$(id -u)" 2>/dev/null | awk -F: 'NR==1{print $6}')"
+  [[ -n $h ]] && { home="$(cd -- "$h" 2>/dev/null && pwd -P)" || home="$h"; }
+fi
+home="$(canon "$home")"
 ws=""; [[ -n $home ]] && ws="$(cd -- "$home/workspace" 2>/dev/null && pwd -P)" || ws=""
+ws="$(canon "$ws")"
 contains() { [[ $2 == "$1" || $2 == "$1"/* || ( $1 == / && $2 == /* ) ]]; }
 if { [[ -n $home ]] && contains "$root" "$home"; } || { [[ -n $ws ]] && contains "$root" "$ws"; }; then
   echo 'token-reduce: not searching $HOME or ~/workspace as a whole; cd into a repo or set TOKEN_REDUCE_REPO_ROOT to one' >&2
@@ -66,7 +78,7 @@ cd -- "$root" || { echo 'token-reduce: cannot enter the search root' >&2; exit 2
 hf=(--hidden -g '!**/.git' -g '!**/.git/**')
 cx=(--max-filesize 1M -g '!artifacts/token-reduction/**' -g '!*.{jsonl,ndjson,log,csv,tsv}')
 tmp="$(mktemp)" || { echo 'token-reduce: could not create a temp file' >&2; exit 1; }
-trap 'rm -f "$tmp"' EXIT
+trap 'rm -f -- "$tmp"' EXIT
 merge_st() { local r="$1"; [[ $r -le 1 || $st -eq 124 ]] || st=$r; }
 scan_paths() {  # rank file paths by how many query words they contain; returns rg's status
   timeout 20 rg --files "${hf[@]}" -g '!artifacts/token-reduction/**' 2>/dev/null \
@@ -109,15 +121,15 @@ else
       # keep only the first 40 hit lines so a common query cannot fill /tmp
       prog='{i=index($0,@SEP@); if(i) {
               p=substr($0,1,i-1); if(substr(p,1,2)=="./") p=substr(p,3); c[p]++
-              if(nh<40) {print p ":" substr($0,i+1) > hf; nh++}
+              if(nh<40) {print p ":" substr($0,i+1) > ENVIRON["HF"]; nh++}
             }}
             END {for(p in c) printf "C\t%d\t%s\n", c[p], p}'
       rgcmd=(timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${hf[@]}" "${cx[@]}" "${pat[@]}" .)
       if type -P mawk >/dev/null && [[ "$(printf 'a\0b\n' | mawk '{print index($0,"\0")}' 2>/dev/null)" == 2 ]]; then
-        "${rgcmd[@]}" 2>/dev/null </dev/null | mawk -v hf="$tmp" "${prog/@SEP@/\"\\0\"}"
+        "${rgcmd[@]}" 2>/dev/null </dev/null | HF="$tmp" mawk "${prog/@SEP@/\"\\0\"}"
       else
         "${rgcmd[@]}" 2>/dev/null </dev/null | tr '\0' '\001' \
-          | awk -v hf="$tmp" "${prog/@SEP@/\"\\001\"}"
+          | HF="$tmp" awk "${prog/@SEP@/\"\\001\"}"
       fi
       merge_st "${PIPESTATUS[0]}"
       exit "$st"
@@ -140,6 +152,6 @@ fi
 printf '%s\n' "$list"
 if [[ $verb == snippet ]]; then
   echo
-  head -n 40 "$tmp"
+  head -n 40 -- "$tmp"
 fi
 exit 0
