@@ -118,18 +118,15 @@ def heredoc_openers(line, state):  # real, unquoted `<<delim` spans; not `<<<`, 
                 quote = None
             i += 1
             continue
+        if c == "\\" and i + 1 < n:
+            i += 2
+            continue
         if quote == '"':
-            if c == "\\" and i + 1 < n:
-                i += 2
-                continue
             if c == '"':
                 quote = None
                 i += 1
                 continue
         else:
-            if c == "\\" and i + 1 < n:
-                i += 2
-                continue
             if line.startswith("$'", i):  # ANSI-C quoting: a backslash escapes the next char
                 got = ansi_c_word(line, i + 2)
                 if got is not None:
@@ -201,7 +198,7 @@ def strip_heredocs(cmd):  # heredoc bodies are data, not commands
             if k < len(closes):  # an opener that never closes is not a heredoc
                 end = closes[k]
                 spans.append((start, stop))
-        if end > i and spans:
+        if spans:
             parts, prev = [], 0
             for start, stop in spans:
                 parts.append(line[prev:start])
