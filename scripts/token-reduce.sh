@@ -67,27 +67,59 @@ cd -- "$root" || { echo 'token-reduce: cannot enter the search root' >&2; exit 2
 hf=(--hidden -g '!**/.git' -g '!**/.git/**')
 cx=(--max-filesize 1M -g '!artifacts/token-reduction/**' -g '!*.{jsonl,ndjson,log,csv,tsv}')
 hits=""
+pscan=""
 if [[ $verb == snippet ]]; then
   hits="$(mktemp)" || { echo 'token-reduce: could not create a temp file' >&2; exit 1; }
-  trap 'rm -f "$hits"' EXIT
+else
+  pscan="$(mktemp)" || { echo 'token-reduce: could not create a temp file' >&2; exit 1; }
 fi
-list="$(
-  set -o pipefail
-  {
-    st=0  # 124 = a search hit the 20 s cap, 2 = rg reported an error
-    timeout 20 rg --files "${hf[@]}" -g '!artifacts/token-reduction/**' 2>/dev/null \
-      | awk '
-          BEGIN {
-            cnt=0; while ((getline l < "/dev/fd/3") > 0) { q = cnt++ ? q "\n" l : l }
-            n=0; while ((getline l < "/dev/fd/4") > 0) if (l != "") {
-              m=split(l,a," "); for (i=1;i<=m;i++) w[++n]=a[i]
-            }
-            if (!n) { w[1]=q; n=1 }
+trap 'rm -f "$hits" "$pscan"' EXIT
+merge_st() { local r="$1"; [[ $r -le 1 || $st -eq 124 ]] || st=$r; }
+st=0
+if [[ $verb == paths ]]; then
+  timeout 20 rg --files "${hf[@]}" -g '!artifacts/token-reduction/**' 2>/dev/null \
+    | awk '
+        BEGIN {
+          cnt=0; while ((getline l < "/dev/fd/3") > 0) { q = cnt++ ? q "\n" l : l }
+          n=0; while ((getline l < "/dev/fd/4") > 0) if (l != "") {
+            m=split(l,a," "); for (i=1;i<=m;i++) w[++n]=a[i]
           }
-          {p=tolower($0); s=0; for(i=1;i<=n;i++) if(index(p,w[i])) s++; if(s) printf "P\t%d\t%s\n", s, $0}' \
-          3<<<"${query,,}" 4<<<"${words[*]:-}"
-    r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
-    if [[ $verb == snippet ]]; then
+          if (!n) { w[1]=q; n=1 }
+        }
+        {p=tolower($0); s=0; for(i=1;i<=n;i++) if(index(p,w[i])) s++; if(s) printf "P\t%d\t%s\n", s, $0}' \
+        3<<<"${query,,}" 4<<<"${words[*]:-}" > "$pscan"
+  r=${PIPESTATUS[0]}
+  merge_st "$r"
+  pcount=0
+  while (( pcount < top )) && IFS= read -r _; do pcount=$((pcount + 1)); done < "$pscan"
+  if (( pcount < top )); then
+    timeout 20 rg -c -i -F --no-messages "${hf[@]}" "${cx[@]}" "${pat[@]}" . 2>/dev/null </dev/null \
+      | sed 's/^\(\.\/\)\?\(.*\):\([0-9][0-9]*\)$/C\t\3\t\2/' >> "$pscan"
+    r=${PIPESTATUS[0]}
+    merge_st "$r"
+  fi
+  list="$(set -o pipefail; sort -s -t$'\t' -k1,1r -k2,2nr -k3 "$pscan" \
+    | awk -F'\t' -v top="$top" '{p=$3; for(i=4;i<=NF;i++) p=p "\t" $i
+        if(!seen[p]++ && n++ < top) print "./" p}')"
+  outst=$?
+  [[ $st -ne 0 || $outst -eq 0 ]] || st=$outst
+else
+  list="$(
+    set -o pipefail
+    {
+      st=0  # 124 = a search hit the 20 s cap, 2 = rg reported an error
+      timeout 20 rg --files "${hf[@]}" -g '!artifacts/token-reduction/**' 2>/dev/null \
+        | awk '
+            BEGIN {
+              cnt=0; while ((getline l < "/dev/fd/3") > 0) { q = cnt++ ? q "\n" l : l }
+              n=0; while ((getline l < "/dev/fd/4") > 0) if (l != "") {
+                m=split(l,a," "); for (i=1;i<=m;i++) w[++n]=a[i]
+              }
+              if (!n) { w[1]=q; n=1 }
+            }
+            {p=tolower($0); s=0; for(i=1;i<=n;i++) if(index(p,w[i])) s++; if(s) printf "P\t%d\t%s\n", s, $0}' \
+            3<<<"${query,,}" 4<<<"${words[*]:-}"
+      r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
       # one rg pass feeds both the per-file counts and the printed hits;
       # keep only the first 40 hit lines so a common query cannot fill /tmp
       if type -P mawk >/dev/null && [[ "$(printf 'a\0b\n' | mawk '{print index($0,"\0")}' 2>/dev/null)" == 2 ]]; then
@@ -108,16 +140,12 @@ list="$(
             END {for(p in c) printf "C\t%d\t%s\n", c[p], p}'
         r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
       fi
-    else
-      timeout 20 rg -c -i -F --no-messages "${hf[@]}" "${cx[@]}" "${pat[@]}" . 2>/dev/null </dev/null \
-        | sed 's/^\(\.\/\)\?\(.*\):\([0-9][0-9]*\)$/C\t\3\t\2/'
-      r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
-    fi
-    exit "$st"
-  } | sort -s -t$'\t' -k1,1r -k2,2nr -k3 \
-    | awk -F'\t' -v top="$top" '{p=$3; for(i=4;i<=NF;i++) p=p "\t" $i
-        if(!seen[p]++ && n++ < top) print "./" p}'
-)"; st=$?
+      exit "$st"
+    } | sort -s -t$'\t' -k1,1r -k2,2nr -k3 \
+      | awk -F'\t' -v top="$top" '{p=$3; for(i=4;i<=NF;i++) p=p "\t" $i
+          if(!seen[p]++ && n++ < top) print "./" p}'
+  )"; st=$?
+fi
 if [[ -z $list ]]; then
   case $st in
     0) echo "No results found."; exit 0 ;;
