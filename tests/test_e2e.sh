@@ -307,4 +307,22 @@ out="$(run "$B/token-reduce-snippet.sh" quokka 2>/dev/null)"
 chk "snippet: a binary-file warning is not listed as a path" bash -c 'l="${1%%$'"'"'\n\n'"'"'*}"; [[ $l == *./late.dat* && $l != *WARNING* ]]' _ "$out"; rm -f "$R/late.dat"
 python3 -c 'import json; json.dump({"tool_name":"Bash","tool_input":{"command":"cat <<a"+"\\a"*20000+"\nfind ~/linkdir\na"}}, open("'"$T"'/big.json","w"))'
 chk "hook long backslash delimiter is linear" bash -c 'timeout 2 python3 "$1/symlink-find-hint.py" < "$2" >/dev/null' _ "$S" "$T/big.json"
+ER="$T/emptyrepo"; mkdir -p "$ER"; git -C "$ER" init -q
+for v in paths snippet; do
+  out="$(cd "$ER" && HOME="$H" "$B/token-reduce-$v.sh" quokka; echo "rc=$?")"
+  chk "empty repo $v rc0 no results" bash -c '[[ $1 == "No results found."*"rc=0" ]]' _ "$out"
+done
+XR="$T/exclrepo"; mkdir -p "$XR/data" "$XR/artifacts/token-reduction"; echo quokka > "$XR/data/x.log"; echo quokka > "$XR/artifacts/token-reduction/y.txt"; git -C "$XR" init -q
+for v in paths snippet; do
+  out="$(cd "$XR" && HOME="$H" "$B/token-reduce-$v.sh" quokka; echo "rc=$?")"
+  chk "filtered-only repo $v rc0 no results" bash -c '[[ $1 == "No results found."*"rc=0" ]]' _ "$out"
+done
+DR="$T/dashroot"; mkdir -p "$DR/-foo"; echo quokka > "$DR/-foo/a.txt"; git -C "$DR/-foo" init -q
+out="$(cd "$DR" && HOME="$H" TOKEN_REDUCE_REPO_ROOT='-foo' "$B/token-reduce-paths.sh" quokka; echo "rc=$?")"
+chk "dashed repo root works" bash -c '[[ $1 == "./a.txt"*"rc=0" ]]' _ "$out"
+out="$(run "$B/token-reduce-paths.sh" $'a\nb'; echo "rc=$?")"
+chk "newline literal query no rg error" bash -c '[[ $1 == "No results found."*"rc=0" ]]' _ "$out"
+printf 'quokka\n' > "$R/"$'bad\xff.txt'
+out="$(run "$B/token-reduce-paths.sh" quokka 2>"$T/err")"; rc=$?; rm -f "$R/"$'bad\xff.txt'
+chk "invalid UTF-8 filename listed, stderr clean" bash -c '[[ $1 == 0 && $2 == *"./bad"*".txt"* && ! -s $3 ]]' _ "$rc" "$out" "$T/err"
 [[ $fails -eq 0 ]] && echo "ALL PASS" || echo "$fails FAILED"; exit $((fails>0))
