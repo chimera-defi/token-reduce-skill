@@ -584,36 +584,6 @@ def shell_c_command(seg, i):
     return None
 
 
-def cd_operands(words):
-    """Split `cd` words into (physical, operands, bad): -L/-P/-e options, folder operands, unknown flag seen."""
-    args, skip_next = [], False
-    for t in words:  # redirections are not cd operands
-        if skip_next:
-            skip_next = False
-            continue
-        if re.match(r"^[0-9]*[<>]", t):
-            if re.fullmatch(r"[0-9]*[<>]+", t):
-                skip_next = True
-            continue
-        args.append(t)
-    physical, endopts, operands, bad = False, False, [], False
-    for t in args:  # bash cd accepts bundled -L/-P/-e only before the folder; the last of -L/-P wins
-        if not endopts:
-            if t == "--":
-                endopts = True
-                continue
-            if t != "-" and t.startswith("-") and len(t) > 1:
-                for flag in t[1:]:
-                    if flag == "P":
-                        physical = True
-                    elif flag == "L":
-                        physical = False
-                    elif flag != "e":
-                        bad = True
-                continue
-        endopts = True
-        operands.append(t)
-    return physical, operands, bad
 def check(cmd, cwd=""):
     cmd = re.sub(r"^\s*rtk\s+(proxy\s+)?", "", cmd)
     stack, sep = [], ""
@@ -661,7 +631,33 @@ def check(cmd, cwd=""):
         while seg and seg[0] in CONTROL:  # shell grammar keywords are not the command being run
             seg = seg[1:]
         if seg[:1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
-            physical, operands, bad = cd_operands(seg[1:])
+            args, skip_next = [], False
+            for t in seg[1:]:  # redirections are not cd operands
+                if skip_next:
+                    skip_next = False
+                    continue
+                if re.match(r"^[0-9]*[<>]", t):
+                    if re.fullmatch(r"[0-9]*[<>]+", t):
+                        skip_next = True
+                    continue
+                args.append(t)
+            physical, endopts, operands, bad = False, False, [], False
+            for t in args:  # bash cd accepts bundled -L/-P/-e only before the folder; the last of -L/-P wins
+                if not endopts:
+                    if t == "--":
+                        endopts = True
+                        continue
+                    if t != "-" and t.startswith("-") and len(t) > 1:
+                        for flag in t[1:]:
+                            if flag == "P":
+                                physical = True
+                            elif flag == "L":
+                                physical = False
+                            elif flag != "e":
+                                bad = True
+                        continue
+                endopts = True
+                operands.append(t)
             # in a pipe or before `&` it runs in a subshell; options alone go home like a bare cd
             if not bad and len(operands) <= 1 and "-" not in operands and not lone:
                 part = expand(operands[0] if operands else "~").translate(LIT_UNMASK)
