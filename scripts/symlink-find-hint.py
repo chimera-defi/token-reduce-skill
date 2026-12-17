@@ -370,13 +370,11 @@ def is_duration(t):
     return DURATION.fullmatch(t) is not None
 
 
-def skip_command_wrapper(seg, i):  # command(1) -v/-V only look up the command
+def skip_command_wrapper(seg, i):  # command(1) -v/-V only look up the command; only -p is transparent
     i += 1
     while i < len(seg) and seg[i].startswith("-") and seg[i] != "-":
         if seg[i] == "--":
             return i + 1
-        if seg[i] in ("-v", "-V"):
-            return None
         if seg[i] != "-p":
             return None
         i += 1
@@ -386,6 +384,7 @@ def skip_command_wrapper(seg, i):  # command(1) -v/-V only look up the command
 def skip_env(seg, i):
     i += 1
     long_one = ("--unset", "--chdir", "--split-string")
+    signals = ("--block-signal", "--default-signal", "--ignore-signal")
     while i < len(seg):
         t = seg[i]
         if t == "--":
@@ -394,14 +393,13 @@ def skip_env(seg, i):
             i += 1
             continue
         if t in ("-i", "-0", "-v", "--ignore-environment", "--null", "--debug",
-                 "--list-signal-handling", "--block-signal", "--default-signal", "--ignore-signal"):
+                 "--list-signal-handling") or t in signals:
             i += 1
             continue
         if t in ("-u", "-C", "-S") or t in long_one:
             i += 2
             continue
-        if re.match(r"^-[uCS].", t) or any(t.startswith(x + "=") for x in long_one) or any(
-                t.startswith(x + "=") for x in ("--block-signal", "--default-signal", "--ignore-signal")):
+        if re.match(r"^-[uCS].", t) or any(t.startswith(x + "=") for x in long_one + signals):
             i += 1
             continue
         if t.startswith("-"):
@@ -428,12 +426,7 @@ def skip_sudo(seg, i):
             name = t.split("=", 1)[0]
             if name in mode_long:
                 return None
-            if "=" in t:
-                i += 1
-            elif name in one_long:
-                i += 2
-            else:
-                i += 1
+            i += 2 if name in one_long and "=" not in t else 1
             continue
         if t.startswith("-") and t != "-":
             if any(c in modes for c in t[1:]):  # validate/list/edit/version modes do not run it
