@@ -187,12 +187,49 @@ LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "time
 CONTROL = ("if", "then", "elif", "else", "while", "until", "do", "{", "!")
 
 
+def function_name(t):  # bash is permissive here; the following () is what marks a definition
+    return t not in CONTROL and re.match(r"^[^\s;&|()<>{}]+$", t) is not None
+
+
+CONTROL_NOBRACE = tuple(x for x in CONTROL if x != "{")
+
+
+def lead_words(seg):  # shell grammar keywords before the first real word; keep { and } visible
+    i = 0
+    while i < len(seg) and seg[i] in CONTROL_NOBRACE:
+        i += 1
+    return seg[i:]
+
+
+def brace_shape(seg):  # opens/closes of { ... } groups in command position in this segment
+    i, opens = 0, 0
+    while i < len(seg):
+        if seg[i] == "{":
+            opens += 1
+        elif seg[i] not in CONTROL_NOBRACE:
+            break
+        i += 1
+    if opens:
+        return opens, False
+    return 0, i < len(seg) and seg[i] == "}"
+
+
+def function_form(seg, nxt):  # "header" starts f() or function f; "inline" is function f {
+    if len(seg) == 1 and function_name(seg[0]) and nxt.startswith("()"):
+        return "header"
+    if len(seg) >= 2 and seg[0] == "function" and function_name(seg[1]):
+        if len(seg) >= 3 and seg[2] == "{":
+            return "inline"
+        return "header"
+    return ""
+
+
 def check(cmd, cwd=""):
     cmd = re.sub(r"^\s*rtk\s+(proxy\s+)?", "", cmd)
     stack, sep = [], ""
+    fn, fn_pending = None, False  # a function body runs later, if at all; its cwd changes are local
     for seg, nxt in segments(cmd):
-        while seg and seg[0] in CONTROL:  # shell grammar keywords are not the command being run
-            seg = seg[1:]
+        raw = seg
         for ch in sep:  # a `cd` inside ( ... ) or $( ... ) ends with it
             if ch == "(":
                 stack.append(cwd)
@@ -200,6 +237,42 @@ def check(cmd, cwd=""):
                 cwd = stack.pop()
         lone = "|" in sep.replace("||", "") or re.search("[|&]", nxt.replace("||", "").replace("&&", ""))
         sep = nxt
+
+        lead = lead_words(raw)
+        opened_inline = False
+        if fn_pending:
+            if not lead:
+                continue
+            if lead[0] == "{":
+                fn_pending = False
+                fn = {"depth": 0, "cwd": cwd, "stack": list(stack)}
+            else:  # an if/while/case body is valid but rare; leave the old approximation for those
+                fn_pending = False
+
+        if fn is None and lead:
+            form = function_form(lead, nxt)
+            if form == "header":
+                fn_pending = True
+                continue
+            if form == "inline":
+                fn = {"depth": 1, "cwd": cwd, "stack": list(stack)}
+                opened_inline = True
+                seg = lead[3:]
+
+        if fn is not None and not opened_inline:
+            opens, close = brace_shape(raw)
+            fn["depth"] += opens
+            if close:
+                fn["depth"] -= 1
+            if fn["depth"] == 0:
+                cwd, stack = fn["cwd"], fn["stack"]
+                fn = None
+                continue
+
+        if not opened_inline:
+            seg = raw
+        while seg and seg[0] in CONTROL:  # shell grammar keywords are not the command being run
+            seg = seg[1:]
         if seg[:1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
             args = seg[1:]
             d = [t for t in args if not t.startswith("-")]
