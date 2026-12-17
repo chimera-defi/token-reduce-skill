@@ -152,6 +152,8 @@ chk "hook ~ expands" grep -q additionalContext <<<"$(bash_in 'find ~/linkdir -na
 chk "hook \$HOME + rtk + chain" grep -q additionalContext <<<"$(bash_in 'cd /tmp && rtk find $HOME/linkdir -type f | head')"
 chk "hook bash -c nested" grep -q additionalContext <<<"$(bash_in "bash -c 'ls \$(find $H/linkdir -maxdepth 2)'")"
 chk "hook bash -c without a find still checks later commands" grep -q additionalContext <<<"$(bash_in "bash -c 'echo hi'; find $H/linkdir")"
+chk "hook echo bash -c argument is silent" test -z "$(bash_in "echo bash -c 'find $H/linkdir'")"
+chk "hook shell option flags before -c still recurse" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* && $3 == *additionalContext* ]]' _ "$(bash_in "bash -e -c 'find $H/linkdir'")" "$(bash_in "bash -lc 'find $H/linkdir'")" "$(bash_in "bash -o pipefail -c 'find $H/linkdir'")"
 chk "hook grep word find silent" test -z "$(bash_in "grep find $H/linkdir")"
 chk "hook timeout N find" grep -q additionalContext <<<"$(bash_in "timeout 9 /usr/bin/find $H/linkdir -name x")"
 chk "hook timeout duration suffix find" grep -q additionalContext <<<"$(bash_in "timeout 9s find $H/linkdir -name x")"
@@ -159,6 +161,8 @@ chk "hook timeout fractional duration find" grep -q additionalContext <<<"$(bash
 chk "hook timeout exponent and signed durations find" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in "timeout 1e2 find $H/linkdir")" "$(bash_in "timeout +5 find $H/linkdir")"
 chk "hook wrapper words as echo arguments are silent" bash -c '[[ -z $1 && -z $2 && -z $3 ]]' _ "$(bash_in "echo sudo find $H/linkdir")" "$(bash_in "echo timeout 5 find $H/linkdir")" "$(bash_in "printf env find $H/linkdir")"
 chk "hook sudo options still reach find" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in "sudo -E find $H/linkdir")" "$(bash_in "sudo -u root find $H/linkdir")"
+chk "hook sudo long non-running modes silent" bash -c '[[ -z $1 && -z $2 ]]' _ "$(bash_in 'sudo --version find ~/linkdir')" "$(bash_in 'sudo --list find ~/linkdir')"
+chk "hook sudo bundled options reaching find hint" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in 'sudo -Eu root find ~/linkdir')" "$(bash_in 'sudo -Hu root find ~/linkdir')"
 chk "hook env options still reach find" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in "env -i FOO=1 find $H/linkdir")" "$(bash_in "env -- FOO=1 find $H/linkdir")"
 chk "hook time nice command options still reach find" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* && $3 == *additionalContext* ]]' _ "$(bash_in "time -p find $H/linkdir")" "$(bash_in "nice -n5 find $H/linkdir")" "$(bash_in "command -- find $H/linkdir")"
 chk "hook if condition find hints" grep -q additionalContext <<<"$(bash_in "if find $H/linkdir; then :; fi")"
@@ -195,6 +199,9 @@ chk "hook tab-indented line does not close a plain heredoc" test -z "$(bash_in '
 chk "hook <<- closes on a tab-indented delimiter" grep -q additionalContext <<<"$(bash_in 'cat <<-EOF\n\tfind '"$H"'/linkdir\n\tEOF\nfind '"$H"'/linkdir')"
 chk "hook quoted heredoc delimiter with a space stays silent" test -z "$(bash_in "cat <<'E F'\nfind $H/linkdir\nE F")"
 chk "hook partly quoted heredoc delimiter stays silent" test -z "$(bash_in "cat <<E'OF'\nfind $H/linkdir\nEOF")"
+chk "hook ANSI-C quoted heredoc delimiter stays silent" test -z "$(bash_in "cat <<\$'EOF'\nfind $H/linkdir\nEOF")"
+chk "hook ANSI-C escaped heredoc delimiter stays silent" test -z "$(bash_in "cat <<\$'E\\\\x4fF'\nfind $H/linkdir\nEOF")"
+chk "hook locale-quoted heredoc delimiter stays silent" test -z "$(bash_in 'cat <<$\"EOF\"\nfind '"$H"'/linkdir\nEOF')"
 chk "hook double-quoted heredoc backslash before space is literal" test -z "$(bash_in 'cat <<\"E\\ F\"\nfind '"$H"'/linkdir\nE\\ F')"
 chk "hook wrapper path and number" grep -q additionalContext <<<"$(bash_in '/usr/bin/timeout 3 find ~/linkdir')"
 chk "hook command -v find silent" test -z "$(bash_in 'command -v find ~/linkdir')"
@@ -202,6 +209,7 @@ chk "hook find after = in an option/argument is silent" bash -c '[[ -z $1 && -z 
 chk "hook env assignment before find still hints" grep -q additionalContext <<<"$(bash_in "FOO=1 find $H/linkdir")"
 chk "hook env wrapper assignment before find still hints" grep -q additionalContext <<<"$(bash_in "env FOO=1 find $H/linkdir")"
 chk "hook find -P still hints" grep -q additionalContext <<<"$(bash_in 'find -P ~/linkdir -name x')"
+chk "hook find -D and -O globals still reach the path" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in 'find -D tree ~/linkdir -maxdepth 0')" "$(bash_in 'find -O2 ~/linkdir -maxdepth 0')"
 bash_cwd() { printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"%s"}}' "$1" "$2" | (cd / && hook); }
 chk "hook relative path uses the call's cwd" grep -q additionalContext <<<"$(bash_cwd "$H" 'find linkdir -name x')"
 chk "hook relative path, other cwd silent" test -z "$(bash_cwd "$H/real" 'find linkdir -name x')"
@@ -237,6 +245,7 @@ chk "hook # inside a word is not a comment" grep -q additionalContext <<<"$(bash
 chk "hook cd far/.. goes back the way it came" grep -q additionalContext <<<"$(bash_cwd "$H" 'cd far/.. && find linkdir')"
 chk "hook cd -P far/.. resolves the symlink physically" test -z "$(bash_cwd "$H" 'cd -P far/.. && find linkdir')"
 chk "hook cd option order picks the last of -L and -P" bash -c '[[ -z $1 && $2 == *additionalContext* ]]' _ "$(bash_cwd "$H" 'cd -L -P far/.. && find linkdir')" "$(bash_cwd "$H" 'cd -P -L far/.. && find linkdir')"
+chk "hook cd with two operands fails and leaves cwd alone" test -z "$(bash_cwd "$H/real" "cd $H extra; find linkdir")"
 chk "hook cd in a function body does not leak outward" test -z "$(bash_cwd "$H/real" "f() { cd $H; }; find linkdir")"
 chk "hook cd in a function body does not hide a later find" grep -q additionalContext <<<"$(bash_cwd "$H" "f() { cd real; }; find linkdir")"
 chk "hook multi-line function body does not leak" test -z "$(bash_cwd "$H/real" "f() {\ncd $H\n}\nfind linkdir")"
@@ -333,6 +342,9 @@ chk "hook escaped \$HOME silent" test -z "$(bash_in 'find \\$HOME/linkdir -name 
 chk "hook escaped ~ silent" test -z "$(bash_in 'find \\~/linkdir -name x')"
 chk "hook double-quoted ~ silent" test -z "$(bash_in 'find \"~/linkdir\" -name x')"
 chk "hook double-quoted \$HOME hints" grep -q additionalContext <<<"$(bash_in 'find \"$HOME/linkdir\" -name x')"
+chk "hook double-quoted command substitution hints" grep -q additionalContext <<<"$(bash_in 'echo \"$(find ~/linkdir)\"')"
+chk "hook double-quoted backtick substitution hints" grep -q additionalContext <<<"$(bash_in 'echo \"`find ~/linkdir`\"')"
+chk "hook escaped command substitution in double quotes silent" test -z "$(bash_in 'echo \"\\$(find ~/linkdir)\"')"
 chk "hook bash -c outer single \$HOME hints" grep -q additionalContext <<<"$(bash_in 'bash -c \u0027find \"$HOME/linkdir\"\u0027')"
 if python3 - "$H" "$S/symlink-find-hint.py" <<'PY'
 import json, os, subprocess, sys
@@ -349,6 +361,11 @@ out="$(HOME= bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?
 chk "deploy empty HOME rc1 diagnostic" bash -c '[[ $1 == 1 && -z $2 && $(cat "$3") == "deploy: HOME is not set" ]]' _ "$rc" "$out" "$T/err"
 out="$(SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --dry-run extra >"$T/out" 2>"$T/err")"; rc=$?
 chk "deploy extra arg rc2 usage" bash -c '[[ $1 == 2 && ! -s $2 && $(cat "$3") == usage:* ]]' _ "$rc" "$T/out" "$T/err"
+LK="$T/lockskill"; mkdir -p "$LK"; chmod 000 "$LK"
+out="$(SKILL_ROOT="$LK" HOME="$T/lkh" bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?; chmod 700 "$LK"
+chk "deploy cannot-enter diagnostic keeps the skill path" bash -c '[[ $1 == 1 && -z $2 && $(cat "$3") == "deploy: cannot enter skill folder: $4" ]]' _ "$rc" "$out" "$T/err" "$LK"
+PF="$T/parentfile"; mkdir -p "$PF/skill/scripts"; cp "$D/skill/scripts/"* "$PF/skill/scripts/"; printf 'file\n' > "$PF/.local"
+chk "deploy non-directory destination parent preflights atomically" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --apply >"$1/out" 2>"$1/err"; [[ $? == 1 && ! -s $1/out && ! -e $1/.claude && ! -e $1/backups ]] && grep -q "not a directory" "$1/err"' _ "$PF" "$S"
 RK="$T/race"; mkdir -p "$RK/skill/scripts" "$RK/.local/bin"; cp "$D/skill/scripts/"* "$RK/skill/scripts/"
 for r in 1 2 3; do
   for f in token-reduce-paths token-reduce-snippet token-reduce-adaptive; do echo "old$r" > "$RK/.local/bin/$f"; done

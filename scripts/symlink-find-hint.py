@@ -8,6 +8,42 @@ def expand(p):
     return os.path.expanduser(p)
 
 
+def ansi_c_word(line, j):  # parse $'...' ANSI-C quoting starting after the opening quote
+    n, out = len(line), []
+    simple = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n",
+              "r": "\r", "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
+    while j < n:
+        c = line[j]
+        if c == "'":
+            return "".join(out), j + 1
+        if c != "\\" or j + 1 >= n:
+            out.append(c); j += 1; continue
+        e, j = line[j + 1], j + 2
+        if e in simple:
+            out.append(simple[e]); continue
+        if e in "01234567":
+            val, k = int(e, 8), j
+            while k < n and k - j < 2 and line[k] in "01234567":
+                val = val * 8 + int(line[k]); k += 1
+            out.append(chr(val & 0xff)); j = k; continue
+        if e == "x":
+            k = j
+            while k < n and k - j < 2 and line[k] in "0123456789abcdefABCDEF":
+                k += 1
+            if k > j:
+                out.append(chr(int(line[j:k], 16))); j = k; continue
+        if e in "uU":
+            limit, k = (4 if e == "u" else 8), j
+            while k < n and k - j < limit and line[k] in "0123456789abcdefABCDEF":
+                k += 1
+            if k > j:
+                out.append(chr(int(line[j:k], 16))); j = k; continue
+        if e == "c" and j < n:
+            out.append(chr(ord(line[j]) & 0x1f)); j += 1; continue
+        out.append("\\" + e)
+    return None
+
+
 def heredoc_word(line, j):  # parse a heredoc delimiter word with shell quote removal
     n, out, start = len(line), [], j
     while j < n:
@@ -22,6 +58,14 @@ def heredoc_word(line, j):  # parse a heredoc delimiter word with shell quote re
             out.append(line[j + 1])
             j += 2
             continue
+        if c == "$" and j + 1 < n and line[j + 1] in "'\"":  # $'...' / $"..." quoting
+            if line[j + 1] == '"':
+                j += 1
+                continue
+            got = ansi_c_word(line, j + 2)
+            if got is None:
+                return None, start
+            out.append(got[0]); j = got[1]; continue
         if c == "'":
             k = line.find("'", j + 1)
             if k < 0:
@@ -184,23 +228,61 @@ def plain(m):  # a quoted or escaped ( ) ` is text; a comment goes; the & of 2>&
         return s.translate(STRUCT)
     if s[0] == "'":  # single quotes: nothing expands, not even $HOME or ~
         return s.translate(STRUCT)
-    out, i, end = ['"'], 1, len(s) - 1  # double quotes: ~ stays literal; $ expands unless escaped
+    out, buf, i, end = [], [], 1, len(s) - 1  # double quotes: ~ stays literal; $ expands unless escaped
+    def flush():
+        if buf:
+            out.append('"' + "".join(buf) + '"')
+            buf.clear()
     while i < end:
         c = s[i]
         if c == "\\" and i + 1 < end:
             nxt = s[i + 1]
             if nxt == "$":
-                out.append("\x05")
+                buf.append("\x05")
             elif nxt == "~":
-                out.append("\\~")
+                buf.append("\\~")
             else:
-                out.append(c + nxt.translate(STRUCT))
+                buf.append(c + nxt.translate(STRUCT))
             i += 2
             continue
-        out.append(c.translate(DQUOTE))
+        if c == "$" and i + 1 < end and s[i + 1] == "(":  # $( ) inside double quotes still runs
+            k, depth = i + 2, 1
+            while k < end and depth:
+                ch = s[k]
+                if ch == "\\" and k + 1 < end:
+                    k += 2
+                    continue
+                if ch == "'":
+                    q = s.find("'", k + 1, end)
+                    if q >= 0:
+                        k = q + 1
+                        continue
+                depth += ch == "("
+                depth -= ch == ")"
+                k += 1
+            if depth == 0:
+                flush()
+                out.append("$(" + TEXT.sub(plain, s[i + 2:k - 1]) + ")")
+                i = k
+                continue
+        if c == "`":  # backticks inside double quotes also run
+            k = i + 1
+            while k < end:
+                if s[k] == "\\" and k + 1 < end:
+                    k += 2
+                    continue
+                if s[k] == "`":
+                    break
+                k += 1
+            if k < end:
+                flush()
+                out.append("`" + TEXT.sub(plain, s[i + 1:k]) + "`")
+                i = k + 1
+                continue
+        buf.append(c.translate(DQUOTE))
         i += 1
-    out.append('"')
-    return "".join(out)
+    flush()
+    return "".join(out) if out else '""'
 
 
 def segments(cmd):  # yields (words, the separator that ended them); $( ) and ` ` are scopes like ( )
@@ -317,9 +399,11 @@ def skip_env(seg, i):
 
 def skip_sudo(seg, i):
     i += 1
-    one_short = "-ug hpCDRT rtU".replace(" ", "")
+    one_short = "ughpCDRTrtU"
+    modes = "vleVK"
     one_long = ("--user", "--group", "--host", "--prompt", "--close-from", "--chdir",
                 "--chroot", "--command-timeout", "--role", "--type", "--other-user")
+    mode_long = ("--version", "--help", "--list", "--validate", "--edit")
     while i < len(seg):
         t = seg[i]
         if t == "--":
@@ -329,6 +413,8 @@ def skip_sudo(seg, i):
             continue
         if t.startswith("--"):
             name = t.split("=", 1)[0]
+            if name in mode_long:
+                return None
             if "=" in t:
                 i += 1
             elif name in one_long:
@@ -337,14 +423,14 @@ def skip_sudo(seg, i):
                 i += 1
             continue
         if t.startswith("-") and t != "-":
-            if len(t) == 2 and t[1] in one_short:
-                i += 2
-            elif len(t) > 2 and t[1] in one_short:
-                i += 1
-            elif any(c in "vleVK" for c in t[1:]):  # validate/list/edit/version modes do not run it
+            if any(c in modes for c in t[1:]):  # validate/list/edit/version modes do not run it
                 return None
-            else:
-                i += 1
+            advance = 1
+            for k, ch in enumerate(t[1:], 1):
+                if ch in one_short:
+                    advance = 2 if k == len(t) - 1 else 1
+                    break
+            i += advance
             continue
         break
     return i
@@ -414,16 +500,14 @@ def skip_xargs(seg, i):  # common GNU xargs options; unknown forms fail closed
     return i
 
 
-def command_index(seg):  # first command word after assignments and transparent wrappers
+def command_start(seg):  # first command word after assignments and transparent wrappers
     i = 0
     while i < len(seg) and assignment(seg[i]):
         i += 1
     while i < len(seg):
         name = os.path.basename(seg[i])
-        if name == "find":
-            return i
         if name not in LEAD:
-            return None
+            return i
         if name in ("rtk", "proxy"):
             j = i + 1
         elif name == "command":
@@ -447,6 +531,44 @@ def command_index(seg):  # first command word after assignments and transparent 
         i = j
         while i < len(seg) and assignment(seg[i]):
             i += 1
+    return None
+
+
+SHELLS = ("bash", "sh", "zsh")
+
+
+def shell_c_command(seg, i):  # command string after a shell's -c option, if any
+    has_c, j = False, i + 1
+    while j < len(seg):
+        t = seg[j]
+        if t == "--":
+            j += 1
+            break
+        if t in ("-", "+"):
+            break
+        if t.startswith("--"):
+            if t in ("--help", "--version", "--dump-po-strings", "--dump-strings"):
+                return None
+            name = t.split("=", 1)[0]
+            if "=" in t:
+                j += 1
+            elif name in ("--rcfile", "--init-file"):
+                j += 2
+            else:
+                j += 1
+            continue
+        if t.startswith(("-", "+")):
+            flags = t[1:]
+            if t[0] == "-" and "c" in flags:
+                has_c = True
+            if t[0] == "-" and ("o" in flags or "O" in flags):
+                j += 2
+            else:
+                j += 1
+            continue
+        break
+    if has_c and j < len(seg):
+        return seg[j]
     return None
 
 
@@ -500,7 +622,17 @@ def check(cmd, cwd=""):
         while seg and seg[0] in CONTROL:  # shell grammar keywords are not the command being run
             seg = seg[1:]
         if seg[:1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
-            args, physical, endopts, operands, bad = seg[1:], False, False, [], False
+            args, skip_next = [], False
+            for t in seg[1:]:  # redirections are not cd operands
+                if skip_next:
+                    skip_next = False
+                    continue
+                if re.match(r"^[0-9]*[<>]", t):
+                    if re.fullmatch(r"[0-9]*[<>]+", t):
+                        skip_next = True
+                    continue
+                args.append(t)
+            physical, endopts, operands, bad = False, False, [], False
             for t in args:  # bash cd accepts bundled -L/-P/-e only before the folder; the last of -L/-P wins
                 if not endopts:
                     if t == "--":
@@ -518,7 +650,7 @@ def check(cmd, cwd=""):
                 endopts = True
                 operands.append(t)
             # in a pipe or before `&` it runs in a subshell; options alone go home like a bare cd
-            if not bad and "-" not in operands and not lone:
+            if not bad and len(operands) <= 1 and "-" not in operands and not lone:
                 part = expand(operands[0] if operands else "~").translate(LIT_UNMASK)
                 cwd = os.path.join(cwd, part)
                 if "$" not in cwd and SUB not in cwd:  # an unknown folder stays unknown
@@ -527,17 +659,27 @@ def check(cmd, cwd=""):
                     else:
                         cwd = os.path.normpath(cwd)  # `..` as bash cd reads it
             continue
-        for i, t in enumerate(seg[1:-1], 1):  # recurse into `bash -c '...'`
-            if t == "-c" and os.path.basename(seg[i - 1]) in ("bash", "sh", "zsh"):
-                inner = check(seg[i + 1].translate(LIT_UNMASK), cwd)
+        i = command_start(seg)
+        if i is not None and os.path.basename(seg[i]) in SHELLS:  # recurse into `bash -c '...'`
+            script = shell_c_command(seg, i)
+            if script is not None:
+                inner = check(script.translate(LIT_UNMASK), cwd)
                 if inner:
                     return inner
-        i = command_index(seg)
-        if i is None or any(a in ("-L", "-H", "-follow") for a in seg):
+        if i is None or os.path.basename(seg[i]) != "find" or any(a in ("-L", "-H", "-follow") for a in seg):
             continue
-        for a in seg[i + 1:]:
-            if a == "-P":  # the default: never follow symlinks
-                continue
+        j = i + 1
+        while j < len(seg):  # find globals before the starting points: -P is the default, -D/-O take a value
+            a = seg[j]
+            if a == "-P":
+                j += 1
+            elif a == "-D":
+                j += 2
+            elif a.startswith(("-D", "-O")):
+                j += 1
+            else:
+                break
+        for a in seg[j:]:
             if a.startswith(("-", "(", "!")):
                 break
             shown = a.translate(LIT_UNMASK)
