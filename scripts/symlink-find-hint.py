@@ -13,8 +13,7 @@ import bisect, json, os, re, shlex
 
 
 def expand(p):
-    p = re.sub(r"^\$\{?HOME\}?(?=/|$)", lambda m: os.environ.get("HOME", ""), p)
-    return os.path.expanduser(p)
+    return os.path.expanduser(re.sub(r"^\$\{?HOME\}?(?=/|$)", lambda m: os.environ.get("HOME", ""), p))
 
 
 def ansi_c_word(line, j):  # parse $'...' ANSI-C quoting starting after the opening quote
@@ -35,14 +34,8 @@ def ansi_c_word(line, j):  # parse $'...' ANSI-C quoting starting after the open
             while k < n and k - j < 2 and line[k] in "01234567":
                 val = val * 8 + int(line[k]); k += 1
             out.append(chr(val & 0xff)); j = k; continue
-        if e == "x":
-            k = j
-            while k < n and k - j < 2 and line[k] in "0123456789abcdefABCDEF":
-                k += 1
-            if k > j:
-                out.append(chr(int(line[j:k], 16))); j = k; continue
-        if e in "uU":
-            limit, k = (4 if e == "u" else 8), j
+        if e in "xuU":
+            limit, k = (2 if e == "x" else 4 if e == "u" else 8), j
             while k < n and k - j < limit and line[k] in "0123456789abcdefABCDEF":
                 k += 1
             if k > j:
@@ -118,18 +111,15 @@ def heredoc_openers(line, state):  # real, unquoted `<<delim` spans; not `<<<`, 
                 quote = None
             i += 1
             continue
+        if c == "\\" and i + 1 < n:
+            i += 2
+            continue
         if quote == '"':
-            if c == "\\" and i + 1 < n:
-                i += 2
-                continue
             if c == '"':
                 quote = None
                 i += 1
                 continue
         else:
-            if c == "\\" and i + 1 < n:
-                i += 2
-                continue
             if line.startswith("$'", i):  # ANSI-C quoting: a backslash escapes the next char
                 got = ansi_c_word(line, i + 2)
                 if got is not None:
@@ -201,7 +191,7 @@ def strip_heredocs(cmd):  # heredoc bodies are data, not commands
             if k < len(closes):  # an opener that never closes is not a heredoc
                 end = closes[k]
                 spans.append((start, stop))
-        if end > i and spans:
+        if spans:
             parts, prev = [], 0
             for start, stop in spans:
                 parts.append(line[prev:start])
@@ -253,12 +243,7 @@ def plain(m):  # a quoted or escaped ( ) ` is text; a comment goes; the & of 2>&
         c = s[i]
         if c == "\\" and i + 1 < end:
             nxt = s[i + 1]
-            if nxt == "$":
-                buf.append("\x05")
-            elif nxt == "~":
-                buf.append("\\~")
-            else:
-                buf.append(c + nxt.translate(STRUCT))
+            buf.append({"$": "\x05", "~": "\\~"}.get(nxt, c + nxt.translate(STRUCT)))
             i += 2
             continue
         if c == "$" and i + 1 < end and s[i + 1] == "(":  # $( ) inside double quotes still runs
@@ -369,17 +354,11 @@ def assignment(t):
     return ASSIGN.match(t) is not None
 
 
-def is_duration(t):
-    return DURATION.fullmatch(t) is not None
-
-
-def skip_command_wrapper(seg, i):  # command(1) -v/-V only look up the command
+def skip_command_wrapper(seg, i):  # command(1) -v/-V only look up the command; only -p is transparent
     i += 1
     while i < len(seg) and seg[i].startswith("-") and seg[i] != "-":
         if seg[i] == "--":
             return i + 1
-        if seg[i] in ("-v", "-V"):
-            return None
         if seg[i] != "-p":
             return None
         i += 1
@@ -389,6 +368,7 @@ def skip_command_wrapper(seg, i):  # command(1) -v/-V only look up the command
 def skip_env(seg, i):
     i += 1
     long_one = ("--unset", "--chdir", "--split-string")
+    signals = ("--block-signal", "--default-signal", "--ignore-signal")
     while i < len(seg):
         t = seg[i]
         if t == "--":
@@ -397,14 +377,13 @@ def skip_env(seg, i):
             i += 1
             continue
         if t in ("-i", "-0", "-v", "--ignore-environment", "--null", "--debug",
-                 "--list-signal-handling", "--block-signal", "--default-signal", "--ignore-signal"):
+                 "--list-signal-handling") or t in signals:
             i += 1
             continue
         if t in ("-u", "-C", "-S") or t in long_one:
             i += 2
             continue
-        if re.match(r"^-[uCS].", t) or any(t.startswith(x + "=") for x in long_one) or any(
-                t.startswith(x + "=") for x in ("--block-signal", "--default-signal", "--ignore-signal")):
+        if re.match(r"^-[uCS].", t) or any(t.startswith(x + "=") for x in long_one + signals):
             i += 1
             continue
         if t.startswith("-"):
@@ -431,12 +410,7 @@ def skip_sudo(seg, i):
             name = t.split("=", 1)[0]
             if name in mode_long:
                 return None
-            if "=" in t:
-                i += 1
-            elif name in one_long:
-                i += 2
-            else:
-                i += 1
+            i += 2 if name in one_long and "=" not in t else 1
             continue
         if t.startswith("-") and t != "-":
             if any(c in modes for c in t[1:]):  # validate/list/edit/version modes do not run it
@@ -462,28 +436,25 @@ def skip_timeout(seg, i):
         if t in ("-k", "-s", "--kill-after", "--signal"):
             i += 2
             continue
-        if re.match(r"^-[ks].", t) or t.startswith("--kill-after=") or t.startswith("--signal="):
-            i += 1
-            continue
-        if t in ("-v", "--verbose", "--foreground", "--preserve-status"):
+        if t in ("-v", "--verbose", "--foreground", "--preserve-status") or re.match(
+                r"^-[ks].", t) or t.startswith(("--kill-after=", "--signal=")):
             i += 1
             continue
         if t.startswith("-"):
             return None
         break
-    if i < len(seg) and is_duration(seg[i]):
+    if i < len(seg) and DURATION.fullmatch(seg[i]):
         return i + 1
     return None
 
 
 def skip_nice(seg, i):
     i += 1
-    if i < len(seg):
-        t = seg[i]
-        if t in ("-n", "--adjustment"):
-            return i + 2
-        if re.match(r"^-(?:\d+|n.+)$", t) or t.startswith("--adjustment="):
-            return i + 1
+    t = seg[i] if i < len(seg) else ""
+    if t in ("-n", "--adjustment"):
+        return i + 2
+    if re.match(r"^-(?:\d+|n.+)$", t) or t.startswith("--adjustment="):
+        return i + 1
     return i
 
 
@@ -574,8 +545,7 @@ def command_start(seg):  # first command word after assignments and transparent 
             j = None if skip is None else (skip(seg, i, time_external) if name == "time" else skip(seg, i))
         if j is None or j <= i:
             return None
-        if name != "time" or time_external:
-            external = True
+        external = external or name != "time" or time_external
         i = j
         while i < len(seg) and assignment(seg[i]):
             i += 1
@@ -597,13 +567,7 @@ def shell_c_command(seg, i):  # command string after a shell's -c option, if any
         if t.startswith("--"):
             if t in ("--help", "--version", "--dump-po-strings", "--dump-strings"):
                 return None
-            name = t.split("=", 1)[0]
-            if "=" in t:
-                j += 1
-            elif name in ("--rcfile", "--init-file"):
-                j += 2
-            else:
-                j += 1
+            j += 2 if t.split("=", 1)[0] in ("--rcfile", "--init-file") and "=" not in t else 1
             continue
         if t.startswith(("-", "+")):
             flags = t[1:]
