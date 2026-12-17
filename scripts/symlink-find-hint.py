@@ -8,6 +8,42 @@ def expand(p):
     return os.path.expanduser(p)
 
 
+def ansi_c_word(line, j):  # parse $'...' ANSI-C quoting starting after the opening quote
+    n, out = len(line), []
+    simple = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n",
+              "r": "\r", "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
+    while j < n:
+        c = line[j]
+        if c == "'":
+            return "".join(out), j + 1
+        if c != "\\" or j + 1 >= n:
+            out.append(c); j += 1; continue
+        e, j = line[j + 1], j + 2
+        if e in simple:
+            out.append(simple[e]); continue
+        if e in "01234567":
+            val, k = int(e, 8), j
+            while k < n and k - j < 2 and line[k] in "01234567":
+                val = val * 8 + int(line[k]); k += 1
+            out.append(chr(val & 0xff)); j = k; continue
+        if e == "x":
+            k = j
+            while k < n and k - j < 2 and line[k] in "0123456789abcdefABCDEF":
+                k += 1
+            if k > j:
+                out.append(chr(int(line[j:k], 16))); j = k; continue
+        if e in "uU":
+            limit, k = (4 if e == "u" else 8), j
+            while k < n and k - j < limit and line[k] in "0123456789abcdefABCDEF":
+                k += 1
+            if k > j:
+                out.append(chr(int(line[j:k], 16))); j = k; continue
+        if e == "c" and j < n:
+            out.append(chr(ord(line[j]) & 0x1f)); j += 1; continue
+        out.append("\\" + e)
+    return None
+
+
 def heredoc_word(line, j):  # parse a heredoc delimiter word with shell quote removal
     n, out, start = len(line), [], j
     while j < n:
@@ -22,6 +58,14 @@ def heredoc_word(line, j):  # parse a heredoc delimiter word with shell quote re
             out.append(line[j + 1])
             j += 2
             continue
+        if c == "$" and j + 1 < n and line[j + 1] in "'\"":  # $'...' / $"..." quoting
+            if line[j + 1] == '"':
+                j += 1
+                continue
+            got = ansi_c_word(line, j + 2)
+            if got is None:
+                return None, start
+            out.append(got[0]); j = got[1]; continue
         if c == "'":
             k = line.find("'", j + 1)
             if k < 0:
