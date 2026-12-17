@@ -648,15 +648,16 @@ def check(cmd, cwd=""):
                 opened_inline = True
                 seg = lead[3:]
 
-        if fn is not None and not opened_inline:
-            opens, close = brace_shape(raw)
-            fn["depth"] += opens
-            if close:
-                fn["depth"] -= 1
+        if fn is not None:
+            if not opened_inline:
+                opens, close = brace_shape(raw)
+                fn["depth"] += opens
+                if close:
+                    fn["depth"] -= 1
             if fn["depth"] == 0:
                 cwd, stack = fn["cwd"], fn["stack"]
                 fn = None
-                continue
+            continue
 
         if not opened_inline:
             seg = raw
