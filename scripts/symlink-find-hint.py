@@ -162,13 +162,45 @@ def strip_heredocs(cmd):  # heredoc bodies are data, not commands
 
 
 TEXT = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*|[<>]&|&>""", re.S)
-MASK, UNMASK = str.maketrans("()`", "\x01\x02\x04"), str.maketrans("\x01\x02\x04", "()`")
+STRUCT = str.maketrans("()`$~", "\x01\x02\x04\x05\x06")  # masked structural chars and quoted $ / ~
+DQUOTE = str.maketrans("()`~", "\x01\x02\x04\x06")
+UNMASK = str.maketrans("\x01\x02\x04", "()`")
+LIT_UNMASK = str.maketrans("\x05\x06", "$~")
 SUB = "\x03"  # stands for what $( ) or ` ` prints: not known here
 
 
 def plain(m):  # a quoted or escaped ( ) ` is text; a comment goes; the & of 2>&1 or &> separates nothing
     s = m.group(0)
-    return "" if s[0] == "#" else s.replace("&", "") if s[0] in "<>&" else s.translate(MASK)
+    if s[0] == "#":
+        return ""
+    if s[0] in "<>&":
+        return s.replace("&", "")
+    if s[0] == "\\":
+        c = s[1]
+        if c == "$":
+            return "\x05"  # escaped $ stays literal; keep it from expanding
+        if c == "~":
+            return "\x06"
+        return s.translate(STRUCT)
+    if s[0] == "'":  # single quotes: nothing expands, not even $HOME or ~
+        return s.translate(STRUCT)
+    out, i, end = ['"'], 1, len(s) - 1  # double quotes: ~ stays literal; $ expands unless escaped
+    while i < end:
+        c = s[i]
+        if c == "\\" and i + 1 < end:
+            nxt = s[i + 1]
+            if nxt == "$":
+                out.append("\x05")
+            elif nxt == "~":
+                out.append("\\~")
+            else:
+                out.append(c + nxt.translate(STRUCT))
+            i += 2
+            continue
+        out.append(c.translate(DQUOTE))
+        i += 1
+    out.append('"')
+    return "".join(out)
 
 
 def segments(cmd):  # yields (words, the separator that ended them); $( ) and ` ` are scopes like ( )
@@ -487,7 +519,8 @@ def check(cmd, cwd=""):
                 operands.append(t)
             # in a pipe or before `&` it runs in a subshell; options alone go home like a bare cd
             if not bad and "-" not in operands and not lone:
-                cwd = os.path.join(cwd, expand(operands[0] if operands else "~"))
+                part = expand(operands[0] if operands else "~").translate(LIT_UNMASK)
+                cwd = os.path.join(cwd, part)
                 if "$" not in cwd and SUB not in cwd:  # an unknown folder stays unknown
                     if physical and os.path.isabs(cwd):
                         cwd = os.path.realpath(cwd)  # -P resolves symlinks before applying ..
@@ -496,7 +529,7 @@ def check(cmd, cwd=""):
             continue
         for i, t in enumerate(seg[1:-1], 1):  # recurse into `bash -c '...'`
             if t == "-c" and os.path.basename(seg[i - 1]) in ("bash", "sh", "zsh"):
-                inner = check(seg[i + 1], cwd)
+                inner = check(seg[i + 1].translate(LIT_UNMASK), cwd)
                 if inner:
                     return inner
         i = command_index(seg)
@@ -507,10 +540,11 @@ def check(cmd, cwd=""):
                 continue
             if a.startswith(("-", "(", "!")):
                 break
-            p = os.path.join(cwd, expand(a))  # a relative path is relative to the call's cwd
+            shown = a.translate(LIT_UNMASK)
+            p = os.path.join(cwd, expand(a).translate(LIT_UNMASK))  # a relative path is relative to the call's cwd
             if not p.endswith("/") and os.path.islink(p) and os.path.isdir(p):
-                msg = (f"find hint: '{a}' is a symlink to a directory; find does not descend "
-                       f"a symlinked start folder without a trailing slash. Use '{a}/' or find -L.")
+                msg = (f"find hint: '{shown}' is a symlink to a directory; find does not descend "
+                       f"a symlinked start folder without a trailing slash. Use '{shown}/' or find -L.")
                 return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": msg}}
 
 
@@ -522,6 +556,10 @@ try:
         out = check(cmd, str(data.get("cwd") or "")) if "find" in cmd and len(cmd) <= 20000 else None
         if out:
             print(json.dumps(out))
+            sys.stdout.flush()
 except BaseException:
-    pass
+    try:  # a closed stdout must not make the hook fail or print at shutdown
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    except BaseException:
+        pass
 sys.exit(0)

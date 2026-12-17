@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # token-reduce: path finder. Verbs: paths, snippet. Deps: bash, rg, coreutils, git.
 set -u
+export LC_ALL=C
 usage() { echo "usage: token-reduce-paths <words...> | token-reduce-snippet <words...>
 Lists up to 20 candidate files, 10 plus file:line hits for snippet (paths are ./rel to the repo root)."; }
 name="$(basename "$0")"; verb=""
@@ -23,6 +24,7 @@ if [[ -n ${TOKEN_REDUCE_REPO_ROOT:-} && ! -d $TOKEN_REDUCE_REPO_ROOT ]]; then
   echo 'token-reduce: TOKEN_REDUCE_REPO_ROOT is not a folder' >&2; exit 2
 fi
 query="$*"
+query="${query//$'\n'/ }"
 [[ -n ${query//[[:space:]]/} ]] || { usage >&2; exit 2; }
 top=20; [[ $verb == snippet ]] && top=10
 
@@ -51,16 +53,16 @@ if [[ -z $root ]]; then
   while [[ $d != / ]] && ! is_repo_root "$d"; do d="$(dirname "$d")"; done
   is_repo_root "$d" && root="$d"
 fi
-root="$(cd "$root" 2>/dev/null && pwd -P)" || { echo 'token-reduce: cannot enter the search root' >&2; exit 2; }
-home=""; [[ -n ${HOME:-} ]] && { home="$(cd "$HOME" 2>/dev/null && pwd -P)" || home="$HOME"; }
-ws=""; [[ -n $home ]] && ws="$(cd "$home/workspace" 2>/dev/null && pwd -P)" || ws=""
+root="$(cd -- "$root" 2>/dev/null && pwd -P)" || { echo 'token-reduce: cannot enter the search root' >&2; exit 2; }
+home=""; [[ -n ${HOME:-} ]] && { home="$(cd -- "$HOME" 2>/dev/null && pwd -P)" || home="$HOME"; }
+ws=""; [[ -n $home ]] && ws="$(cd -- "$home/workspace" 2>/dev/null && pwd -P)" || ws=""
 contains() { [[ $2 == "$1" || $2 == "$1"/* || ( $1 == / && $2 == /* ) ]]; }
 if { [[ -n $home ]] && contains "$root" "$home"; } || { [[ -n $ws ]] && contains "$root" "$ws"; }; then
   echo 'token-reduce: not searching $HOME or ~/workspace as a whole; cd into a repo or set TOKEN_REDUCE_REPO_ROOT to one' >&2
   exit 2
 fi
 
-cd "$root" || exit 1
+cd -- "$root" || { echo 'token-reduce: cannot enter the search root' >&2; exit 2; }
 # hidden files are repo files too, but VCS internals are not; content search skips big and data files
 hf=(--hidden -g '!**/.git' -g '!**/.git/**')
 cx=(--max-filesize 1M -g '!artifacts/token-reduction/**' -g '!*.{jsonl,ndjson,log,csv,tsv}')
@@ -89,26 +91,26 @@ list="$(
       # one rg pass feeds both the per-file counts and the printed hits;
       # keep only the first 40 hit lines so a common query cannot fill /tmp
       if type -P mawk >/dev/null && [[ "$(printf 'a\0b\n' | mawk '{print index($0,"\0")}' 2>/dev/null)" == 2 ]]; then
-        timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${hf[@]}" "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null \
+        timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${hf[@]}" "${cx[@]}" "${pat[@]}" . 2>/dev/null </dev/null \
           | mawk -v hf="$hits" '{i=index($0,"\0"); if(i) {
-              p=substr($0,1,i-1); c[p]++
+              p=substr($0,1,i-1); if(substr(p,1,2)=="./") p=substr(p,3); c[p]++
               if(nh<40) {print p ":" substr($0,i+1) > hf; nh++}
             }}
             END {for(p in c) printf "C\t%d\t%s\n", c[p], p}'
         r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
       else
-        timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${hf[@]}" "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null \
+        timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${hf[@]}" "${cx[@]}" "${pat[@]}" . 2>/dev/null </dev/null \
           | tr '\0' '\001' \
           | awk -v hf="$hits" '{i=index($0,"\001"); if(i) {
-              p=substr($0,1,i-1); c[p]++
+              p=substr($0,1,i-1); if(substr(p,1,2)=="./") p=substr(p,3); c[p]++
               if(nh<40) {print p ":" substr($0,i+1) > hf; nh++}
             }}
             END {for(p in c) printf "C\t%d\t%s\n", c[p], p}'
         r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
       fi
     else
-      timeout 20 rg -c -i -F --no-messages "${hf[@]}" "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null \
-        | sed 's/^\(.*\):\([0-9][0-9]*\)$/C\t\2\t\1/'
+      timeout 20 rg -c -i -F --no-messages "${hf[@]}" "${cx[@]}" "${pat[@]}" . 2>/dev/null </dev/null \
+        | sed 's/^\(\.\/\)\?\(.*\):\([0-9][0-9]*\)$/C\t\3\t\2/'
       r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
     fi
     exit "$st"
