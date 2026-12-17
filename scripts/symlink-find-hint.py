@@ -558,6 +558,10 @@ def skip_xargs(seg, i):  # common GNU xargs options; unknown forms fail closed
     return i
 
 
+SKIP = {"command": skip_command_wrapper, "env": skip_env, "sudo": skip_sudo,
+        "timeout": skip_timeout, "nice": skip_nice, "time": skip_time, "xargs": skip_xargs}
+
+
 def command_start(seg):  # first command word after assignments and transparent wrappers
     i = 0
     while i < len(seg) and assignment(seg[i]):
@@ -570,22 +574,9 @@ def command_start(seg):  # first command word after assignments and transparent 
             return i
         if name in ("rtk", "proxy"):
             j = i + 1
-        elif name == "command":
-            j = skip_command_wrapper(seg, i)
-        elif name == "env":
-            j = skip_env(seg, i)
-        elif name == "sudo":
-            j = skip_sudo(seg, i)
-        elif name == "timeout":
-            j = skip_timeout(seg, i)
-        elif name == "nice":
-            j = skip_nice(seg, i)
-        elif name == "time":
-            j = skip_time(seg, i, time_external)
-        elif name == "xargs":
-            j = skip_xargs(seg, i)
         else:
-            j = None
+            skip = SKIP.get(name)
+            j = None if skip is None else (skip(seg, i, time_external) if name == "time" else skip(seg, i))
         if j is None or j <= i:
             return None
         if name != "time" or time_external:
