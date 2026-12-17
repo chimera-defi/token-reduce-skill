@@ -149,6 +149,7 @@ rm "$R/wombatfile_name.md"; unset a90 b90 c90
 
 hook() { HOME="$H" python3 "$S/symlink-find-hint.py"; }
 bash_in() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" | hook; }
+js_in() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.argv[1]}}))' "$1" | hook; }
 chk "hook non-Bash silent" test -z "$(echo '{"tool_name":"Read","tool_input":{"command":"find '"$H"'/linkdir"}}' | hook)"
 chk "hook ls silent" test -z "$(bash_in 'ls -la')"
 out="$(bash_in "find $H/linkdir -name x")"
@@ -283,6 +284,20 @@ chk "hook long assignment prefix hints within 2 s" bash -c 'out="$(HOME="$1" tim
 chk "hook heredoc body silent" test -z "$(bash_in "cat <<E\\nfind $H/linkdir x\\nE")"
 chk "piped stdin still searches repo" grep -q "./README.md" <<<"$(cd "$R" && echo zzz | HOME="$H" "$B/token-reduce-paths.sh" quokka)"
 echo 'garbage{' | hook >"$T/g.out"; chk "hook garbage rc0 silent" test $? -eq 0 -a ! -s "$T/g.out"
+chk "hook timeout bash -c nested" grep -q additionalContext <<<"$(bash_in "timeout 5 bash -c 'find $H/linkdir'")"
+chk "hook single-quoted substitution text silent" test -z "$(bash_in 'echo '\''$(find ~/linkdir)'\''')"
+chk "hook escaped backtick in double quotes silent" test -z "$(js_in 'echo "\`find ~/linkdir\`"')"
+chk "hook even backslashes before double-quoted substitution hint" grep -q additionalContext <<<"$(js_in 'echo "\\$(find ~/linkdir)"')"
+chk "hook odd backslashes before double-quoted substitution silent" test -z "$(js_in 'echo "\$(find ~/linkdir)"')"
+chk "hook timeout exponent and hex durations find" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in "timeout 1e-3s find $H/linkdir")" "$(bash_in "timeout 0x1p-3s find $H/linkdir")"
+chk "hook timeout infinite duration find" grep -q additionalContext <<<"$(bash_in "timeout inf find $H/linkdir -name x")"
+chk "hook coproc find hints" grep -q additionalContext <<<"$(bash_in "coproc find $H/linkdir")"
+chk "hook path-prefixed wrappers hint" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in "/usr/bin/env find $H/linkdir")" "$(bash_in "/usr/bin/sudo find $H/linkdir")"
+chk "hook double-quoted substitution uses current cwd" grep -q additionalContext <<<"$(bash_cwd "$H" 'echo \"$(find linkdir)\"')"
+chk "hook cd to a literal \$HOME folder silent" test -z "$(bash_cwd "$H" 'cd \$HOME && find linkdir')"
+chk "hook cd to a literal ~ folder silent" test -z "$(bash_cwd "$H" 'cd "~" && find linkdir')"
+chk "hook cd -P still finds from the physical cwd" grep -q additionalContext <<<"$(bash_cwd "$H" 'cd -P far/.. && find ../linkdir')"
+chk "hook grouped cd options resolve in order" bash -c '[[ -z $1 && $2 == *additionalContext* ]]' _ "$(bash_cwd "$H" 'cd -LP far/.. && find linkdir')" "$(bash_cwd "$H" 'cd -PL far/.. && find linkdir')"
 
 D="$T/dhome"; mkdir -p "$D/skill/scripts"
 for n in paths snippet adaptive; do printf '#!/bin/sh\nexit 0\n' > "$D/skill/scripts/token-reduce-$n.sh"; chmod +x "$D/skill/scripts/token-reduce-$n.sh"; done
