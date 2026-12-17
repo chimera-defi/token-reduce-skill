@@ -229,7 +229,7 @@ chk "hook \$HOME + rtk + chain" grep -q additionalContext <<<"$(bash_in 'cd /tmp
 chk "hook bash -c nested" grep -q additionalContext <<<"$(bash_in "bash -c 'ls \$(find $H/linkdir -maxdepth 2)'")"
 chk "hook echo bash -c string is silent" test -z "$(bash_in "echo bash -c 'find $H/linkdir'")"
 chk "hook timeout bash -c nested" grep -q additionalContext <<<"$(bash_in "timeout 5 bash -c 'find $H/linkdir'")"
-chk "hook double-quoted command substitution hints" grep -q additionalContext <<<"$(bash_in 'echo "$(find ~/linkdir)"')"
+chk "hook double-quoted command substitution hints" grep -q additionalContext <<<"$(bash_in 'echo \"$(find ~/linkdir)\"')"
 chk "hook single-quoted substitution text silent" test -z "$(bash_in 'echo '\''$(find ~/linkdir)'\''')"
 chk "hook escaped dollar in double quotes silent" test -z "$(bash_in 'echo "\$(find ~/linkdir)"')"
 chk "hook bash -c without a find still checks later commands" grep -q additionalContext <<<"$(bash_in "bash -c 'echo hi'; find $H/linkdir")"
@@ -335,7 +335,7 @@ chk "hook timeout assignment argument is not an env assignment" test -z "$(bash_
 chk "hook find -P still hints" grep -q additionalContext <<<"$(bash_in 'find -P ~/linkdir -name x')"
 chk "hook find -D and -O globals still reach the path" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in 'find -D tree ~/linkdir -maxdepth 0')" "$(bash_in 'find -O2 ~/linkdir -maxdepth 0')"
 bash_cwd() { printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"%s"}}' "$1" "$2" | (cd / && hook); }
-chk "hook double-quoted substitution uses current cwd" grep -q additionalContext <<<"$(bash_cwd "$H" 'echo "$(find linkdir)"')"
+chk "hook double-quoted substitution uses current cwd" grep -q additionalContext <<<"$(bash_cwd "$H" 'echo \"$(find linkdir)\"')"
 chk "hook relative path uses the call's cwd" grep -q additionalContext <<<"$(bash_cwd "$H" 'find linkdir -name x')"
 chk "hook relative path, other cwd silent" test -z "$(bash_cwd "$H/real" 'find linkdir -name x')"
 chk "hook cd then relative find hints" grep -q additionalContext <<<"$(bash_cwd / "cd $H && find linkdir -name x")"
