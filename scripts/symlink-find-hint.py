@@ -108,9 +108,7 @@ def heredoc_word(line, j):  # parse a heredoc delimiter word with shell quote re
     return "".join(out), j
 
 
-def heredoc_openers(line, state=None):  # real, unquoted `<<delim` spans; not `<<<`, quoted text, or arithmetic shifts
-    if state is None:
-        state = [None, []]
+def heredoc_openers(line, state):  # real, unquoted `<<delim` spans; not `<<<`, quoted text, or arithmetic shifts
     spans, i, n = [], 0, len(line)
     quote, frames = state
     while i < n:
@@ -143,16 +141,13 @@ def heredoc_openers(line, state=None):  # real, unquoted `<<delim` spans; not `<
                 continue
             if c == "#" and (i == 0 or line[i - 1] in " \t\n;&|()"):
                 break
+        astart = None
         if line.startswith("$((", i):
-            d, j = 2, i + 3
-            while j < n and d:
-                d += line[j] == "("
-                d -= line[j] == ")"
-                j += 1
-            i = j
-            continue
-        if quote is None and line.startswith("((", i) and (i == 0 or line[i - 1] in " \t\n;&|()"):
-            d, j = 2, i + 2
+            astart = i + 3
+        elif quote is None and line.startswith("((", i) and (i == 0 or line[i - 1] in " \t\n;&|()"):
+            astart = i + 2
+        if astart is not None:
+            d, j = 2, astart
             while j < n and d:
                 d += line[j] == "("
                 d -= line[j] == ")"
