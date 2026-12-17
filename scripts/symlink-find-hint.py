@@ -471,7 +471,44 @@ def skip_nice(seg, i):
     return i
 
 
-def skip_time(seg, i):
+def skip_gnu_time(seg, i):  # GNU time options; unknown forms fail closed
+    i += 1
+    one = ("-f", "-o", "--format", "--output")
+    noarg_long = ("--append", "--portability", "--quiet", "--verbose")
+    while i < len(seg):
+        t = seg[i]
+        if t == "--":
+            return i + 1
+        if t == "-" or not t.startswith("-"):
+            break
+        if t in ("-h", "-V", "--help", "--version"):
+            return None
+        if t.startswith("--"):
+            name = t.split("=", 1)[0]
+            if name in one:
+                i += 1 if "=" in t else 2
+                continue
+            if t in noarg_long:
+                i += 1
+                continue
+            return None
+        advance = 1
+        for k, ch in enumerate(t[1:], 1):
+            if ch in "hV":
+                return None
+            if ch in "fo":
+                if k == len(t) - 1:
+                    advance = 2
+                break
+            if ch not in "apqv":
+                return None
+        i += advance
+    return i
+
+
+def skip_time(seg, i, external=False):
+    if external:
+        return skip_gnu_time(seg, i)
     i += 1
     while i < len(seg) and seg[i] == "-p":
         i += 1
@@ -504,8 +541,10 @@ def command_start(seg):  # first command word after assignments and transparent 
     i = 0
     while i < len(seg) and assignment(seg[i]):
         i += 1
+    external = False  # once an external runner executes, `time` is GNU time rather than the shell keyword
     while i < len(seg):
         name = os.path.basename(seg[i])
+        time_external = external or "/" in seg[i]
         if name not in LEAD:
             return i
         if name in ("rtk", "proxy"):
@@ -521,13 +560,15 @@ def command_start(seg):  # first command word after assignments and transparent 
         elif name == "nice":
             j = skip_nice(seg, i)
         elif name == "time":
-            j = skip_time(seg, i)
+            j = skip_time(seg, i, time_external)
         elif name == "xargs":
             j = skip_xargs(seg, i)
         else:
             j = None
         if j is None or j <= i:
             return None
+        if name != "time" or time_external:
+            external = True
         i = j
         while i < len(seg) and assignment(seg[i]):
             i += 1
