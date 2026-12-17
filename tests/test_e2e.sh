@@ -152,6 +152,8 @@ chk "hook ~ expands" grep -q additionalContext <<<"$(bash_in 'find ~/linkdir -na
 chk "hook \$HOME + rtk + chain" grep -q additionalContext <<<"$(bash_in 'cd /tmp && rtk find $HOME/linkdir -type f | head')"
 chk "hook bash -c nested" grep -q additionalContext <<<"$(bash_in "bash -c 'ls \$(find $H/linkdir -maxdepth 2)'")"
 chk "hook bash -c without a find still checks later commands" grep -q additionalContext <<<"$(bash_in "bash -c 'echo hi'; find $H/linkdir")"
+chk "hook echo bash -c argument is silent" test -z "$(bash_in "echo bash -c 'find $H/linkdir'")"
+chk "hook shell option flags before -c still recurse" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* && $3 == *additionalContext* ]]' _ "$(bash_in "bash -e -c 'find $H/linkdir'")" "$(bash_in "bash -lc 'find $H/linkdir'")" "$(bash_in "bash -o pipefail -c 'find $H/linkdir'")"
 chk "hook grep word find silent" test -z "$(bash_in "grep find $H/linkdir")"
 chk "hook timeout N find" grep -q additionalContext <<<"$(bash_in "timeout 9 /usr/bin/find $H/linkdir -name x")"
 chk "hook timeout duration suffix find" grep -q additionalContext <<<"$(bash_in "timeout 9s find $H/linkdir -name x")"
@@ -202,6 +204,7 @@ chk "hook find after = in an option/argument is silent" bash -c '[[ -z $1 && -z 
 chk "hook env assignment before find still hints" grep -q additionalContext <<<"$(bash_in "FOO=1 find $H/linkdir")"
 chk "hook env wrapper assignment before find still hints" grep -q additionalContext <<<"$(bash_in "env FOO=1 find $H/linkdir")"
 chk "hook find -P still hints" grep -q additionalContext <<<"$(bash_in 'find -P ~/linkdir -name x')"
+chk "hook find -D and -O globals still reach the path" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in 'find -D tree ~/linkdir -maxdepth 0')" "$(bash_in 'find -O2 ~/linkdir -maxdepth 0')"
 bash_cwd() { printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"%s"}}' "$1" "$2" | (cd / && hook); }
 chk "hook relative path uses the call's cwd" grep -q additionalContext <<<"$(bash_cwd "$H" 'find linkdir -name x')"
 chk "hook relative path, other cwd silent" test -z "$(bash_cwd "$H/real" 'find linkdir -name x')"

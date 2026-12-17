@@ -414,16 +414,14 @@ def skip_xargs(seg, i):  # common GNU xargs options; unknown forms fail closed
     return i
 
 
-def command_index(seg):  # first command word after assignments and transparent wrappers
+def command_start(seg):  # first command word after assignments and transparent wrappers
     i = 0
     while i < len(seg) and assignment(seg[i]):
         i += 1
     while i < len(seg):
         name = os.path.basename(seg[i])
-        if name == "find":
-            return i
         if name not in LEAD:
-            return None
+            return i
         if name in ("rtk", "proxy"):
             j = i + 1
         elif name == "command":
@@ -447,6 +445,44 @@ def command_index(seg):  # first command word after assignments and transparent 
         i = j
         while i < len(seg) and assignment(seg[i]):
             i += 1
+    return None
+
+
+SHELLS = ("bash", "sh", "zsh")
+
+
+def shell_c_command(seg, i):  # command string after a shell's -c option, if any
+    has_c, j = False, i + 1
+    while j < len(seg):
+        t = seg[j]
+        if t == "--":
+            j += 1
+            break
+        if t in ("-", "+"):
+            break
+        if t.startswith("--"):
+            if t in ("--help", "--version", "--dump-po-strings", "--dump-strings"):
+                return None
+            name = t.split("=", 1)[0]
+            if "=" in t:
+                j += 1
+            elif name in ("--rcfile", "--init-file"):
+                j += 2
+            else:
+                j += 1
+            continue
+        if t.startswith(("-", "+")):
+            flags = t[1:]
+            if t[0] == "-" and "c" in flags:
+                has_c = True
+            if t[0] == "-" and ("o" in flags or "O" in flags):
+                j += 2
+            else:
+                j += 1
+            continue
+        break
+    if has_c and j < len(seg):
+        return seg[j]
     return None
 
 
@@ -527,17 +563,27 @@ def check(cmd, cwd=""):
                     else:
                         cwd = os.path.normpath(cwd)  # `..` as bash cd reads it
             continue
-        for i, t in enumerate(seg[1:-1], 1):  # recurse into `bash -c '...'`
-            if t == "-c" and os.path.basename(seg[i - 1]) in ("bash", "sh", "zsh"):
-                inner = check(seg[i + 1].translate(LIT_UNMASK), cwd)
+        i = command_start(seg)
+        if i is not None and os.path.basename(seg[i]) in SHELLS:  # recurse into `bash -c '...'`
+            script = shell_c_command(seg, i)
+            if script is not None:
+                inner = check(script.translate(LIT_UNMASK), cwd)
                 if inner:
                     return inner
-        i = command_index(seg)
-        if i is None or any(a in ("-L", "-H", "-follow") for a in seg):
+        if i is None or os.path.basename(seg[i]) != "find" or any(a in ("-L", "-H", "-follow") for a in seg):
             continue
-        for a in seg[i + 1:]:
-            if a == "-P":  # the default: never follow symlinks
-                continue
+        j = i + 1
+        while j < len(seg):  # find globals before the starting points: -P is the default, -D/-O take a value
+            a = seg[j]
+            if a == "-P":
+                j += 1
+            elif a == "-D":
+                j += 2
+            elif a.startswith(("-D", "-O")):
+                j += 1
+            else:
+                break
+        for a in seg[j:]:
             if a.startswith(("-", "(", "!")):
                 break
             shown = a.translate(LIT_UNMASK)
