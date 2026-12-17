@@ -325,4 +325,11 @@ chk "newline literal query no rg error" bash -c '[[ $1 == "No results found."*"r
 printf 'quokka\n' > "$R/"$'bad\xff.txt'
 out="$(run "$B/token-reduce-paths.sh" quokka 2>"$T/err")"; rc=$?; rm -f "$R/"$'bad\xff.txt'
 chk "invalid UTF-8 filename listed, stderr clean" bash -c '[[ $1 == 0 && $2 == *"./bad"*".txt"* && ! -s $3 ]]' _ "$rc" "$out" "$T/err"
+chk "hook single-quoted \$HOME silent" test -z "$(bash_in "find '\$HOME/linkdir' -name x")"
+chk "hook single-quoted ~ silent" test -z "$(bash_in "find '~/linkdir' -name x")"
+chk "hook escaped \$HOME silent" test -z "$(bash_in 'find \\$HOME/linkdir -name x')"
+chk "hook escaped ~ silent" test -z "$(bash_in 'find \\~/linkdir -name x')"
+chk "hook double-quoted ~ silent" test -z "$(bash_in 'find \"~/linkdir\" -name x')"
+chk "hook double-quoted \$HOME hints" grep -q additionalContext <<<"$(bash_in 'find \"$HOME/linkdir\" -name x')"
+chk "hook bash -c outer single \$HOME hints" grep -q additionalContext <<<"$(bash_in 'bash -c \u0027find \"$HOME/linkdir\"\u0027')"
 [[ $fails -eq 0 ]] && echo "ALL PASS" || echo "$fails FAILED"; exit $((fails>0))
