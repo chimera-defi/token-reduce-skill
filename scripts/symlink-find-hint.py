@@ -34,14 +34,8 @@ def ansi_c_word(line, j):  # parse $'...' ANSI-C quoting starting after the open
             while k < n and k - j < 2 and line[k] in "01234567":
                 val = val * 8 + int(line[k]); k += 1
             out.append(chr(val & 0xff)); j = k; continue
-        if e == "x":
-            k = j
-            while k < n and k - j < 2 and line[k] in "0123456789abcdefABCDEF":
-                k += 1
-            if k > j:
-                out.append(chr(int(line[j:k], 16))); j = k; continue
-        if e in "uU":
-            limit, k = (4 if e == "u" else 8), j
+        if e in "xuU":
+            limit, k = (2 if e == "x" else 4 if e == "u" else 8), j
             while k < n and k - j < limit and line[k] in "0123456789abcdefABCDEF":
                 k += 1
             if k > j:
