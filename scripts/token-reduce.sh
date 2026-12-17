@@ -61,7 +61,8 @@ if { [[ -n $home ]] && contains "$root" "$home"; } || { [[ -n $ws ]] && contains
 fi
 
 cd "$root" || exit 1
-# content search skips big and data files so logs cannot outrank code on raw hit count
+# hidden files are repo files too, but VCS internals are not; content search skips big and data files
+hf=(--hidden -g '!**/.git' -g '!**/.git/**')
 cx=(--max-filesize 1M -g '!artifacts/token-reduction/**' -g '!*.{jsonl,ndjson,log,csv,tsv}')
 hits=""
 if [[ $verb == snippet ]]; then
@@ -72,7 +73,7 @@ list="$(
   set -o pipefail
   {
     st=0  # 124 = a search hit the 20 s cap, 2 = rg reported an error
-    timeout 20 rg --files -g '!artifacts/token-reduction/**' 2>/dev/null \
+    timeout 20 rg --files "${hf[@]}" -g '!artifacts/token-reduction/**' 2>/dev/null \
       | awk '
           BEGIN {
             cnt=0; while ((getline l < "/dev/fd/3") > 0) { q = cnt++ ? q "\n" l : l }
@@ -88,7 +89,7 @@ list="$(
       # one rg pass feeds both the per-file counts and the printed hits;
       # keep only the first 40 hit lines so a common query cannot fill /tmp
       if type -P mawk >/dev/null && [[ "$(printf 'a\0b\n' | mawk '{print index($0,"\0")}' 2>/dev/null)" == 2 ]]; then
-        timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null \
+        timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${hf[@]}" "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null \
           | mawk -v hf="$hits" '{i=index($0,"\0"); if(i) {
               p=substr($0,1,i-1); c[p]++
               if(nh<40) {print p ":" substr($0,i+1) > hf; nh++}
@@ -96,7 +97,7 @@ list="$(
             END {for(p in c) printf "C\t%d\t%s\n", c[p], p}'
         r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
       else
-        timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null \
+        timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${hf[@]}" "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null \
           | tr '\0' '\001' \
           | awk -v hf="$hits" '{i=index($0,"\001"); if(i) {
               p=substr($0,1,i-1); c[p]++
@@ -106,7 +107,7 @@ list="$(
         r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
       fi
     else
-      timeout 20 rg -c -i -F --no-messages "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null \
+      timeout 20 rg -c -i -F --no-messages "${hf[@]}" "${cx[@]}" "${pat[@]}" 2>/dev/null </dev/null \
         | sed 's/^\(.*\):\([0-9][0-9]*\)$/C\t\2\t\1/'
       r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
     fi
