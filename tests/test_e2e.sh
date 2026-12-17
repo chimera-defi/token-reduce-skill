@@ -349,6 +349,11 @@ out="$(HOME= bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?
 chk "deploy empty HOME rc1 diagnostic" bash -c '[[ $1 == 1 && -z $2 && $(cat "$3") == "deploy: HOME is not set" ]]' _ "$rc" "$out" "$T/err"
 out="$(SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --dry-run extra >"$T/out" 2>"$T/err")"; rc=$?
 chk "deploy extra arg rc2 usage" bash -c '[[ $1 == 2 && ! -s $2 && $(cat "$3") == usage:* ]]' _ "$rc" "$T/out" "$T/err"
+LK="$T/lockskill"; mkdir -p "$LK"; chmod 000 "$LK"
+out="$(SKILL_ROOT="$LK" HOME="$T/lkh" bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?; chmod 700 "$LK"
+chk "deploy cannot-enter diagnostic keeps the skill path" bash -c '[[ $1 == 1 && -z $2 && $(cat "$3") == "deploy: cannot enter skill folder: $4" ]]' _ "$rc" "$out" "$T/err" "$LK"
+PF="$T/parentfile"; mkdir -p "$PF/skill/scripts"; cp "$D/skill/scripts/"* "$PF/skill/scripts/"; printf 'file\n' > "$PF/.local"
+chk "deploy non-directory destination parent preflights atomically" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --apply >"$1/out" 2>"$1/err"; [[ $? == 1 && ! -s $1/out && ! -e $1/.claude && ! -e $1/backups ]] && grep -q "not a directory" "$1/err"' _ "$PF" "$S"
 RK="$T/race"; mkdir -p "$RK/skill/scripts" "$RK/.local/bin"; cp "$D/skill/scripts/"* "$RK/skill/scripts/"
 for r in 1 2 3; do
   for f in token-reduce-paths token-reduce-snippet token-reduce-adaptive; do echo "old$r" > "$RK/.local/bin/$f"; done

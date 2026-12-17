@@ -9,7 +9,8 @@ case "$mode" in --dry-run|--apply) ;; *) echo "usage: $0 [--dry-run|--apply]" >&
 here="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 skill="${SKILL_ROOT:-$(readlink -f "$HOME/.claude/skills/token-reduce" 2>/dev/null || true)}"
 [[ -n $skill && -d $skill ]] || { echo "deploy: skill folder not found: ${skill:-$HOME/.claude/skills/token-reduce}" >&2; exit 1; }
-skill="$(cd -- "$skill" 2>/dev/null && pwd -P)" || { echo "deploy: cannot enter skill folder: $skill" >&2; exit 1; }
+resolved="$(cd -- "$skill" 2>/dev/null && pwd -P)" || { echo "deploy: cannot enter skill folder: $skill" >&2; exit 1; }
+skill="$resolved"
 bak=""
 tmp="$(mktemp -d)" || { echo 'deploy: could not create a temp folder' >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
@@ -34,8 +35,20 @@ for n in manage settings setup structural telemetry-sync updates; do
   printf '#!/usr/bin/env bash\necho "token-reduce-%s was removed (2026-11-08 shrink); use token-reduce-paths <words>" >&2\nexit 2\n' "$n" > "$tmp/w-$n"
   srcs+=("$tmp/w-$n"); dsts+=("$HOME/.local/bin/token-reduce-$n")
 done
+check_parents() {
+  local p q; p="$(dirname "$1")"
+  while [[ -n $p && $p != / && $p != . ]]; do
+    if [[ ( -e $p || -L $p ) && ! -d $p ]]; then
+      echo "deploy: destination parent is not a directory: $p" >&2; exit 1
+    fi
+    q="$(dirname "$p")"
+    [[ $q != "$p" ]] || break
+    p="$q"
+  done
+}
 for dst in "${dsts[@]}"; do
   [[ ! -d $dst ]] || { echo "deploy: destination is a directory: $dst" >&2; exit 1; }
+  check_parents "$dst"
 done
 for i in "${!srcs[@]}"; do
   src="${srcs[$i]}"; dst="${dsts[$i]}"
