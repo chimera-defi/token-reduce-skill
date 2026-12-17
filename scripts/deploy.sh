@@ -2,15 +2,27 @@
 # Install token-reduce hook + PATH wrappers on the live host. Manual; idempotent.
 # Usage: deploy.sh [--dry-run|--apply]. Does not edit settings.json or crontab.
 set -eu
+[[ $# -le 1 ]] || { echo "usage: $0 [--dry-run|--apply]" >&2; exit 2; }
 mode="${1:---dry-run}"
 case "$mode" in --dry-run|--apply) ;; *) echo "usage: $0 [--dry-run|--apply]" >&2; exit 2 ;; esac
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[[ -n ${HOME:-} ]] || { echo 'deploy: HOME is not set' >&2; exit 1; }
+here="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 skill="${SKILL_ROOT:-$(readlink -f "$HOME/.claude/skills/token-reduce" 2>/dev/null || true)}"
 [[ -n $skill && -d $skill ]] || { echo "deploy: skill folder not found: ${skill:-$HOME/.claude/skills/token-reduce}" >&2; exit 1; }
-skill="$(cd "$skill" 2>/dev/null && pwd -P)" || { echo "deploy: cannot enter skill folder: $skill" >&2; exit 1; }
+skill="$(cd -- "$skill" 2>/dev/null && pwd -P)" || { echo "deploy: cannot enter skill folder: $skill" >&2; exit 1; }
 bak=""
 tmp="$(mktemp -d)" || { echo 'deploy: could not create a temp folder' >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
+backup_file() {  # src dst target: returns 2 if dst was replaced with src meanwhile
+  local tries=0
+  while ! cp -a "$2" "$3" 2>/dev/null; do
+    if [[ -f $2 && -x $2 ]] && cmp -s "$1" "$2"; then return 2; fi
+    tries=$((tries + 1)); [[ $tries -lt 5 ]] || return 1
+    rm -f "$3" 2>/dev/null || true
+    sleep 0.05 2>/dev/null || true
+  done
+  return 0
+}
 srcs=("$here/symlink-find-hint.py")
 dsts=("$HOME/.claude/hooks/token-reduce/symlink-find-hint.py")
 for n in paths snippet adaptive; do
@@ -39,7 +51,13 @@ for i in "${!srcs[@]}"; do
       mkdir -p "$HOME/backups" || { echo 'deploy: could not create the backup folder' >&2; exit 1; }
       bak="$(mktemp -d "$HOME/backups/token-reduce-$(date +%Y%m%d-%H%M%S)-XXXXXX")" || { echo 'deploy: could not create a backup folder' >&2; exit 1; }
     fi
-    cp -a "$dst" "$bak/$(basename "$dst")" || { echo "deploy: could not back up $dst" >&2; exit 1; }
+    rc=0; backup_file "$src" "$dst" "$bak/$(basename "$dst")" || rc=$?
+    if [[ $rc -eq 2 ]]; then
+      if rmdir "$bak" 2>/dev/null; then bak=""; fi
+      continue
+    elif [[ $rc -ne 0 ]]; then
+      echo "deploy: could not back up $dst" >&2; exit 1
+    fi
   fi
   dir="$(dirname "$dst")"
   mkdir -p "$dir" || { echo "deploy: could not create $dir" >&2; exit 1; }

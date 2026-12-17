@@ -309,4 +309,52 @@ out="$(run "$B/token-reduce-snippet.sh" quokka 2>/dev/null)"
 chk "snippet: a binary-file warning is not listed as a path" bash -c 'l="${1%%$'"'"'\n\n'"'"'*}"; [[ $l == *./late.dat* && $l != *WARNING* ]]' _ "$out"; rm -f "$R/late.dat"
 python3 -c 'import json; json.dump({"tool_name":"Bash","tool_input":{"command":"cat <<a"+"\\a"*20000+"\nfind ~/linkdir\na"}}, open("'"$T"'/big.json","w"))'
 chk "hook long backslash delimiter is linear" bash -c 'timeout 2 python3 "$1/symlink-find-hint.py" < "$2" >/dev/null' _ "$S" "$T/big.json"
+ER="$T/emptyrepo"; mkdir -p "$ER"; git -C "$ER" init -q
+for v in paths snippet; do
+  out="$(cd "$ER" && HOME="$H" "$B/token-reduce-$v.sh" quokka; echo "rc=$?")"
+  chk "empty repo $v rc0 no results" bash -c '[[ $1 == "No results found."*"rc=0" ]]' _ "$out"
+done
+XR="$T/exclrepo"; mkdir -p "$XR/data" "$XR/artifacts/token-reduction"; echo quokka > "$XR/data/x.log"; echo quokka > "$XR/artifacts/token-reduction/y.txt"; git -C "$XR" init -q
+for v in paths snippet; do
+  out="$(cd "$XR" && HOME="$H" "$B/token-reduce-$v.sh" quokka; echo "rc=$?")"
+  chk "filtered-only repo $v rc0 no results" bash -c '[[ $1 == "No results found."*"rc=0" ]]' _ "$out"
+done
+DR="$T/dashroot"; mkdir -p "$DR/-foo"; echo quokka > "$DR/-foo/a.txt"; git -C "$DR/-foo" init -q
+out="$(cd "$DR" && HOME="$H" TOKEN_REDUCE_REPO_ROOT='-foo' "$B/token-reduce-paths.sh" quokka; echo "rc=$?")"
+chk "dashed repo root works" bash -c '[[ $1 == "./a.txt"*"rc=0" ]]' _ "$out"
+out="$(run "$B/token-reduce-paths.sh" $'a\nb'; echo "rc=$?")"
+chk "newline literal query no rg error" bash -c '[[ $1 == "No results found."*"rc=0" ]]' _ "$out"
+printf 'quokka\n' > "$R/"$'bad\xff.txt'
+out="$(run "$B/token-reduce-paths.sh" quokka 2>"$T/err")"; rc=$?; rm -f "$R/"$'bad\xff.txt'
+chk "invalid UTF-8 filename listed, stderr clean" bash -c '[[ $1 == 0 && $2 == *"./bad"*".txt"* && ! -s $3 ]]' _ "$rc" "$out" "$T/err"
+chk "hook single-quoted \$HOME silent" test -z "$(bash_in "find '\$HOME/linkdir' -name x")"
+chk "hook single-quoted ~ silent" test -z "$(bash_in "find '~/linkdir' -name x")"
+chk "hook escaped \$HOME silent" test -z "$(bash_in 'find \\$HOME/linkdir -name x')"
+chk "hook escaped ~ silent" test -z "$(bash_in 'find \\~/linkdir -name x')"
+chk "hook double-quoted ~ silent" test -z "$(bash_in 'find \"~/linkdir\" -name x')"
+chk "hook double-quoted \$HOME hints" grep -q additionalContext <<<"$(bash_in 'find \"$HOME/linkdir\" -name x')"
+chk "hook bash -c outer single \$HOME hints" grep -q additionalContext <<<"$(bash_in 'bash -c \u0027find \"$HOME/linkdir\"\u0027')"
+if python3 - "$H" "$S/symlink-find-hint.py" <<'PY'
+import json, os, subprocess, sys
+h, script = sys.argv[1], sys.argv[2]
+r, w = os.pipe(); os.close(r)
+p = subprocess.run([sys.executable, script], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "find ~/linkdir"}}).encode(), stdout=w, stderr=subprocess.PIPE, env={**os.environ, "HOME": h})
+os.close(w)
+sys.exit(0 if p.returncode == 0 and not p.stderr else 1)
+PY
+then ok "hook closed stdout rc0 silent"; else bad "hook closed stdout rc0 silent"; fi
+out="$(env -u HOME bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?
+chk "deploy unset HOME rc1 diagnostic" bash -c '[[ $1 == 1 && -z $2 && $(cat "$3") == "deploy: HOME is not set" ]]' _ "$rc" "$out" "$T/err"
+out="$(HOME= bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?
+chk "deploy empty HOME rc1 diagnostic" bash -c '[[ $1 == 1 && -z $2 && $(cat "$3") == "deploy: HOME is not set" ]]' _ "$rc" "$out" "$T/err"
+out="$(SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --dry-run extra >"$T/out" 2>"$T/err")"; rc=$?
+chk "deploy extra arg rc2 usage" bash -c '[[ $1 == 2 && ! -s $2 && $(cat "$3") == usage:* ]]' _ "$rc" "$T/out" "$T/err"
+RK="$T/race"; mkdir -p "$RK/skill/scripts" "$RK/.local/bin"; cp "$D/skill/scripts/"* "$RK/skill/scripts/"
+for r in 1 2 3; do
+  for f in token-reduce-paths token-reduce-snippet token-reduce-adaptive; do echo "old$r" > "$RK/.local/bin/$f"; done
+  for i in $(seq 8); do (SKILL_ROOT="$RK/skill" HOME="$RK" bash "$S/deploy.sh" --apply >/dev/null 2>"$RK/e$i") & done
+  wait
+  rr=0; for i in $(seq 8); do [[ ! -s "$RK/e$i" ]] || rr=1; done
+  chk "deploy concurrent over existing wrappers round $r" test $rr -eq 0
+done
 [[ $fails -eq 0 ]] && echo "ALL PASS" || echo "$fails FAILED"; exit $((fails>0))
