@@ -121,24 +121,19 @@ else
       r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
       # one rg pass feeds both the per-file counts and the printed hits;
       # keep only the first 40 hit lines so a common query cannot fill /tmp
+      prog='{i=index($0,@SEP@); if(i) {
+              p=substr($0,1,i-1); if(substr(p,1,2)=="./") p=substr(p,3); c[p]++
+              if(nh<40) {print p ":" substr($0,i+1) > hf; nh++}
+            }}
+            END {for(p in c) printf "C\t%d\t%s\n", c[p], p}'
+      rgcmd=(timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${hf[@]}" "${cx[@]}" "${pat[@]}" .)
       if type -P mawk >/dev/null && [[ "$(printf 'a\0b\n' | mawk '{print index($0,"\0")}' 2>/dev/null)" == 2 ]]; then
-        timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${hf[@]}" "${cx[@]}" "${pat[@]}" . 2>/dev/null </dev/null \
-          | mawk -v hf="$hits" '{i=index($0,"\0"); if(i) {
-              p=substr($0,1,i-1); if(substr(p,1,2)=="./") p=substr(p,3); c[p]++
-              if(nh<40) {print p ":" substr($0,i+1) > hf; nh++}
-            }}
-            END {for(p in c) printf "C\t%d\t%s\n", c[p], p}'
-        r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
+        "${rgcmd[@]}" 2>/dev/null </dev/null | mawk -v hf="$hits" "${prog/@SEP@/\"\\0\"}"
       else
-        timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${hf[@]}" "${cx[@]}" "${pat[@]}" . 2>/dev/null </dev/null \
-          | tr '\0' '\001' \
-          | awk -v hf="$hits" '{i=index($0,"\001"); if(i) {
-              p=substr($0,1,i-1); if(substr(p,1,2)=="./") p=substr(p,3); c[p]++
-              if(nh<40) {print p ":" substr($0,i+1) > hf; nh++}
-            }}
-            END {for(p in c) printf "C\t%d\t%s\n", c[p], p}'
-        r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
+        "${rgcmd[@]}" 2>/dev/null </dev/null | tr '\0' '\001' \
+          | awk -v hf="$hits" "${prog/@SEP@/\"\\001\"}"
       fi
+      r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
       exit "$st"
     } | sort -s -t$'\t' -k1,1r -k2,2nr -k3 \
       | awk -F'\t' -v top="$top" '{p=$3; for(i=4;i<=NF;i++) p=p "\t" $i
