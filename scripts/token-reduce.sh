@@ -68,8 +68,7 @@ cx=(--max-filesize 1M -g '!artifacts/token-reduction/**' -g '!*.{jsonl,ndjson,lo
 tmp="$(mktemp)" || { echo 'token-reduce: could not create a temp file' >&2; exit 1; }
 trap 'rm -f "$tmp"' EXIT
 merge_st() { local r="$1"; [[ $r -le 1 || $st -eq 124 ]] || st=$r; }
-st=0
-if [[ $verb == paths ]]; then
+scan_paths() {  # rank file paths by how many query words they contain; returns rg's status
   timeout 20 rg --files "${hf[@]}" -g '!artifacts/token-reduction/**' 2>/dev/null \
     | awk '
         BEGIN {
@@ -80,16 +79,20 @@ if [[ $verb == paths ]]; then
           if (!n) { w[1]=q; n=1 }
         }
         {p=tolower($0); s=0; for(i=1;i<=n;i++) if(index(p,w[i])) s++; if(s) printf "P\t%d\t%s\n", s, $0}' \
-        3<<<"${query,,}" 4<<<"${words[*]:-}" > "$tmp"
-  r=${PIPESTATUS[0]}
-  merge_st "$r"
+        3<<<"${query,,}" 4<<<"${words[*]:-}"
+  local r=${PIPESTATUS[0]}
+  return "$r"
+}
+st=0
+if [[ $verb == paths ]]; then
+  scan_paths > "$tmp"
+  merge_st "$?"
   pcount=0
   while (( pcount < top )) && IFS= read -r _; do pcount=$((pcount + 1)); done < "$tmp"
   if (( pcount < top )); then
     timeout 20 rg -c -i -F --no-messages "${hf[@]}" "${cx[@]}" "${pat[@]}" . 2>/dev/null </dev/null \
       | sed 's/^\(\.\/\)\?\(.*\):\([0-9][0-9]*\)$/C\t\3\t\2/' >> "$tmp"
-    r=${PIPESTATUS[0]}
-    merge_st "$r"
+    merge_st "${PIPESTATUS[0]}"
   fi
   list="$(set -o pipefail; sort -s -t$'\t' -k1,1r -k2,2nr -k3 "$tmp" \
     | awk -F'\t' -v top="$top" '{p=$3; for(i=4;i<=NF;i++) p=p "\t" $i
@@ -101,18 +104,7 @@ else
     set -o pipefail
     {
       st=0  # 124 = a search hit the 20 s cap, 2 = rg reported an error
-      timeout 20 rg --files "${hf[@]}" -g '!artifacts/token-reduction/**' 2>/dev/null \
-        | awk '
-            BEGIN {
-              cnt=0; while ((getline l < "/dev/fd/3") > 0) { q = cnt++ ? q "\n" l : l }
-              n=0; while ((getline l < "/dev/fd/4") > 0) if (l != "") {
-                m=split(l,a," "); for (i=1;i<=m;i++) w[++n]=a[i]
-              }
-              if (!n) { w[1]=q; n=1 }
-            }
-            {p=tolower($0); s=0; for(i=1;i<=n;i++) if(index(p,w[i])) s++; if(s) printf "P\t%d\t%s\n", s, $0}' \
-            3<<<"${query,,}" 4<<<"${words[*]:-}"
-      r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
+      scan_paths; merge_st "$?"
       # one rg pass feeds both the per-file counts and the printed hits;
       # keep only the first 40 hit lines so a common query cannot fill /tmp
       prog='{i=index($0,@SEP@); if(i) {
@@ -127,7 +119,7 @@ else
         "${rgcmd[@]}" 2>/dev/null </dev/null | tr '\0' '\001' \
           | awk -v hf="$tmp" "${prog/@SEP@/\"\\001\"}"
       fi
-      r=${PIPESTATUS[0]}; [[ $r -le 1 || $st -eq 124 ]] || st=$r
+      merge_st "${PIPESTATUS[0]}"
       exit "$st"
     } | sort -s -t$'\t' -k1,1r -k2,2nr -k3 \
       | awk -F'\t' -v top="$top" '{p=$3; for(i=4;i<=NF;i++) p=p "\t" $i
