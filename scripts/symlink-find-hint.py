@@ -680,8 +680,6 @@ def check(cmd, cwd=""):
                 fn = None
             continue
 
-        if not opened_inline:
-            seg = raw
         while seg and seg[0] in CONTROL:  # shell grammar keywords are not the command being run
             seg = seg[1:]
         if seg[:1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
