@@ -9,7 +9,6 @@ case "${1:-}" in
   paths|snippet) verb="$1"; shift ;;
   -h|--help) usage; exit 0 ;;
   *) case "$name" in
-       token-reduce.sh) usage >&2; exit 2 ;;
        *snippet*) verb=snippet ;;
        *paths*|*adaptive*) verb=paths ;;
        token-reduce|token-reduce.sh) ;;
