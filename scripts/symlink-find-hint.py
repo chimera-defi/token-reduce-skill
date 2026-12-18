@@ -699,7 +699,8 @@ def check(cmd, cwd=""):
                 inner = check(script.translate(LIT_UNMASK), cwd)
                 if inner:
                     return inner
-        if i is None or os.path.basename(seg[i]) != "find" or any(a in ("-L", "-H", "-follow") for a in seg):
+        # only find's own -L/-H/-follow count: `sudo -H` or `xargs -L 1` before find follow nothing
+        if i is None or os.path.basename(seg[i]) != "find" or any(a in ("-L", "-H", "-follow") for a in seg[i + 1:]):
             continue
         hint = find_hint(seg, i, cwd)
         if hint:
