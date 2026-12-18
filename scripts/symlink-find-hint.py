@@ -16,7 +16,7 @@ def expand(p):
     return os.path.expanduser(re.sub(r"^\$\{?HOME\}?(?=/|$)", lambda m: os.environ.get("HOME", ""), p))
 
 
-def ansi_c_word(line, j):  # parse $'...' ANSI-C quoting starting after the opening quote
+def ansi_c_word(line, j):  # j is just past the opening quote of $'...'
     n, out = len(line), []
     simple = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n",
               "r": "\r", "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
@@ -46,7 +46,7 @@ def ansi_c_word(line, j):  # parse $'...' ANSI-C quoting starting after the open
     return None
 
 
-def heredoc_word(line, j):  # parse a heredoc delimiter word with shell quote removal
+def heredoc_word(line, j):  # delimiter word after shell quote removal
     n, out, start = len(line), [], j
     while j < n:
         c = line[j]
@@ -286,7 +286,7 @@ def plain(m):  # a quoted or escaped ( ) ` is text; a comment goes; the & of 2>&
     return "".join(out) if out else '""'
 
 
-def segments(cmd):  # yields (words, the separator that ended them); $( ) and ` ` are scopes like ( )
+def segments(cmd):  # yields (words, ending separator); $( ) and ` ` are scopes like ( )
     text = "\n ; ".join(strip_heredocs(cmd))
     ticks = TEXT.sub(plain, text).replace("$(", f" {SUB} ( ").split("`")
     text = ticks[0] + "".join((f" {SUB} ( " if n % 2 else " ) ") + p for n, p in enumerate(ticks[1:], 1))
@@ -313,14 +313,14 @@ def function_name(t):  # bash is permissive here; the following () is what marks
 CONTROL_NOBRACE = tuple(x for x in CONTROL if x != "{")
 
 
-def lead_words(seg):  # shell grammar keywords before the first real word; keep { and } visible
+def lead_words(seg):  # leading grammar keywords; keep { and } visible
     i = 0
     while i < len(seg) and seg[i] in CONTROL_NOBRACE:
         i += 1
     return seg[i:]
 
 
-def brace_shape(seg):  # opens/closes of { ... } groups in command position in this segment
+def brace_shape(seg):  # { ... } group opens/closes in command position
     i, opens = 0, 0
     while i < len(seg):
         if seg[i] == "{":
@@ -458,7 +458,7 @@ def skip_nice(seg, i):
     return i
 
 
-def skip_gnu_time(seg, i):  # GNU time options; unknown forms fail closed
+def skip_gnu_time(seg, i):  # unknown forms fail closed
     i += 1
     one = ("-f", "-o", "--format", "--output")
     noarg_long = ("--append", "--portability", "--quiet", "--verbose")
@@ -502,7 +502,7 @@ def skip_time(seg, i, external=False):
     return i
 
 
-def skip_xargs(seg, i):  # common GNU xargs options; unknown forms fail closed
+def skip_xargs(seg, i):  # unknown forms fail closed
     i += 1
     one = ("-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter",
            "--max-lines", "--max-args", "--max-procs", "--max-chars", "--process-slot-var")
@@ -528,7 +528,7 @@ SKIP = {"command": skip_command_wrapper, "env": skip_env, "sudo": skip_sudo,
         "timeout": skip_timeout, "nice": skip_nice, "time": skip_time, "xargs": skip_xargs}
 
 
-def command_start(seg):  # first command word after assignments and transparent wrappers
+def command_start(seg):
     i = 0
     while i < len(seg) and assignment(seg[i]):
         i += 1
@@ -555,7 +555,7 @@ def command_start(seg):  # first command word after assignments and transparent 
 SHELLS = ("bash", "sh", "zsh")
 
 
-def shell_c_command(seg, i):  # command string after a shell's -c option, if any
+def shell_c_command(seg, i):
     has_c, j = False, i + 1
     while j < len(seg):
         t = seg[j]
@@ -603,11 +603,10 @@ def check(cmd, cwd=""):
         if fn_pending:
             if not lead:
                 continue
+            fn_pending = False
             if lead[0] == "{":
-                fn_pending = False
                 fn = {"depth": 0, "cwd": cwd, "stack": list(stack)}
-            else:  # an if/while/case body is valid but rare; leave the old approximation for those
-                fn_pending = False
+            # an if/while/case body is valid but rare; leave the old approximation for those
 
         if fn is None and lead:
             form = function_form(lead, nxt)
@@ -617,7 +616,6 @@ def check(cmd, cwd=""):
             if form == "inline":
                 fn = {"depth": 1, "cwd": cwd, "stack": list(stack)}
                 opened_inline = True
-                seg = lead[3:]
 
         if fn is not None:
             if not opened_inline:
