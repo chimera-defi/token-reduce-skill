@@ -312,6 +312,8 @@ for n in paths snippet adaptive; do printf '#!/bin/sh\nexit 0\n' > "$D/skill/scr
 P="$T/preflight"; mkdir -p "$P/skill/scripts" "$P/.local/bin/token-reduce-adaptive"
 cp "$D/skill/scripts/"* "$P/skill/scripts/"; echo original > "$P/.local/bin/token-reduce-paths"
 chk "deploy directory preflight atomic" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --apply >"$1/out" 2>"$1/err"; [[ $? == 1 && ! -s $1/out && $(cat "$1/.local/bin/token-reduce-paths") == original && ! -e $1/backups && $(wc -l < "$1/err") == 1 ]]' _ "$P" "$S"
+PI="$T/badparent"; mkdir -p "$PI/skill/scripts" "$PI/home/.local"; cp "$D/skill/scripts/"* "$PI/skill/scripts/"; echo block > "$PI/home/.local/bin"
+chk "deploy non-directory destination parent preflight atomic" bash -c 'SKILL_ROOT="$1/skill" HOME="$1/home" bash "$2/deploy.sh" --apply >"$1/out" 2>"$1/err"; [[ $? == 1 && ! -s $1/out && ! -e $1/home/.claude && ! -e $1/home/backups && $(wc -l < $1/err) == 1 ]]' _ "$PI" "$S"
 F="$T/finder"; mkdir -p "$F/skill/scripts"; cp "$D/skill/scripts/"* "$F/skill/scripts/"; chmod -x "$F/skill/scripts/token-reduce-paths.sh"
 chk "deploy finder preflight dry run" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --dry-run >"$1/out" 2>"$1/err"; [[ $? == 1 && ! -s $1/out && $(cat "$1/err") == "deploy: missing or non-executable finder: paths" && ! -e $1/backups ]]' _ "$F" "$S"
 Q="$T/\$(touch injected)"; mkdir -p "$Q/scripts"; cp "$D/skill/scripts/"* "$Q/scripts/"
