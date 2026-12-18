@@ -235,6 +235,7 @@ def plain(m):  # a quoted or escaped ( ) ` is text; a comment goes; the & of 2>&
     if s[0] == "'":  # single quotes: nothing expands, not even $HOME or ~
         return s.translate(STRUCT)
     out, buf, i, end = [], [], 1, len(s) - 1  # double quotes: ~ stays literal; $ expands unless escaped
+    budget = 4 * (end + 1)  # cap lookahead over unbalanced $( so a long command cannot stall the hook
     def flush():
         if buf:
             out.append('"' + "".join(buf) + '"')
@@ -248,7 +249,8 @@ def plain(m):  # a quoted or escaped ( ) ` is text; a comment goes; the & of 2>&
             continue
         if c == "$" and i + 1 < end and s[i + 1] == "(":  # $( ) inside double quotes still runs
             k, depth = i + 2, 1
-            while k < end and depth:
+            while k < end and depth and budget > 0:
+                budget -= 1
                 ch = s[k]
                 if ch == "\\" and k + 1 < end:
                     k += 2
