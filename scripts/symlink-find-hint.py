@@ -101,11 +101,22 @@ def heredoc_word(line, j):  # delimiter word after shell quote removal
     return "".join(out), j
 
 
+ANSI = "\x00"  # $'...' quote state: spans lines and a backslash escapes the next char
+
+
 def heredoc_openers(line, state):  # real, unquoted `<<delim` spans; not `<<<`, quoted text, or arithmetic shifts
     spans, i, n = [], 0, len(line)
     quote, frames = state
     while i < n:
         c = line[i]
+        if quote == ANSI:
+            if c == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if c == "'":
+                quote = None
+            i += 1
+            continue
         if quote == "'":
             if c == "'":
                 quote = None
@@ -121,10 +132,9 @@ def heredoc_openers(line, state):  # real, unquoted `<<delim` spans; not `<<<`, 
                 continue
         else:
             if line.startswith("$'", i):  # ANSI-C quoting: a backslash escapes the next char
-                got = ansi_c_word(line, i + 2)
-                if got is not None:
-                    i = got[1]
-                    continue
+                quote = ANSI
+                i += 2
+                continue
             if c in "'\"":
                 quote = c
                 i += 1
