@@ -56,19 +56,30 @@ fi
 canon() { local p="$1"; while [[ $p == //* ]]; do p=${p#/}; done; printf '%s' "$p"; }
 root="$(cd -- "$root" 2>/dev/null && pwd -P)" || { echo 'token-reduce: cannot enter the search root' >&2; exit 2; }
 root="$(canon "$root")"
-home=""
-if [[ -n ${HOME:-} ]]; then
-  home="$(cd -- "$HOME" 2>/dev/null && pwd -P)" || home="$HOME"
-else
-  h="$(printf '%s' ~)"
-  [[ -n $h ]] || h="$(getent passwd "$(id -u)" 2>/dev/null | awk -F: 'NR==1{print $6}')"
-  [[ -n $h ]] && { home="$(cd -- "$h" 2>/dev/null && pwd -P)" || home="$h"; }
-fi
-home="$(canon "$home")"
-ws=""; [[ -n $home ]] && ws="$(cd -- "$home/workspace" 2>/dev/null && pwd -P)" || ws=""
-ws="$(canon "$ws")"
 contains() { [[ $2 == "$1" || $2 == "$1"/* || ( $1 == / && $2 == /* ) ]]; }
-if { [[ -n $home ]] && contains "$root" "$home"; } || { [[ -n $ws ]] && contains "$root" "$ws"; }; then
+protect=()
+add_protected_home() {
+  local h="$1" p w
+  [[ -n $h ]] || return 0
+  p="$(cd -- "$h" 2>/dev/null && pwd -P)" || p="$h"
+  p="$(canon "$p")"
+  [[ -n $p ]] && protect+=("$p")
+  w="$(cd -- "$p/workspace" 2>/dev/null && pwd -P)" || w=""
+  [[ -n $w ]] && protect+=("$(canon "$w")")
+}
+add_protected_home "${HOME:-}"
+# the account's passwd home is protected even when the caller overrides HOME
+passwd_home="$(unset HOME; printf '%s' ~)"
+if [[ $passwd_home != /* ]]; then
+  passwd_home="$(getent passwd "$(id -u 2>/dev/null)" 2>/dev/null | awk -F: 'NR==1{print $6}')"
+  [[ $passwd_home == /* ]] || passwd_home=""
+fi
+add_protected_home "$passwd_home"
+refused=0
+for p in ${protect[@]+"${protect[@]}"}; do
+  if contains "$root" "$p"; then refused=1; break; fi
+done
+if [[ $refused == 1 ]]; then
   echo 'token-reduce: not searching $HOME or ~/workspace as a whole; cd into a repo or set TOKEN_REDUCE_REPO_ROOT to one' >&2
   exit 2
 fi
