@@ -116,6 +116,12 @@ RHOME="$(getent passwd "$(id -u)" 2>/dev/null | awk -F: 'NR==1{print $6}')"
 if [[ -n $RHOME && -d $RHOME ]]; then
   out="$(cd "$R" && env -u HOME TOKEN_REDUCE_REPO_ROOT="$RHOME" "$B/token-reduce-paths.sh" send_message timers quokka 2>"$T/err")"; rc=$?
   chk "unset HOME still refuses the real home" bash -c '[[ $1 == 2 && -z $2 ]] && grep -q "not searching" "$3"' _ "$rc" "$out" "$T/err"
+  out="$(cd "$R" && HOME="$T/otherhome" TOKEN_REDUCE_REPO_ROOT="$RHOME" "$B/token-reduce-paths.sh" send_message timers quokka 2>"$T/err")"; rc=$?
+  chk "HOME override still refuses the real home" bash -c '[[ $1 == 2 && -z $2 ]] && grep -q "not searching" "$3"' _ "$rc" "$out" "$T/err"
+  if [[ -d $RHOME/workspace ]]; then
+    out="$(cd "$R" && HOME="$T/otherhome" TOKEN_REDUCE_REPO_ROOT="$RHOME/workspace" "$B/token-reduce-paths.sh" send_message timers quokka 2>"$T/err")"; rc=$?
+    chk "HOME override still refuses the real workspace" bash -c '[[ $1 == 2 && -z $2 ]] && grep -q "not searching" "$3"' _ "$rc" "$out" "$T/err"
+  fi
 fi
 LN="$T/locked"; mkdir "$LN"; chmod 000 "$LN"
 out="$(cd "$R" && HOME="$H" TOKEN_REDUCE_REPO_ROOT="$LN" "$B/token-reduce-snippet.sh" quokka 2>"$T/err")"; rc=$?
@@ -290,6 +296,10 @@ python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"comman
 chk "hook 2,800 number-find pairs bounded and silent" bash -c 'out="$(HOME="$1" timeout 2 python3 "$2" < "$3")"; [[ $? == 0 && -z $out ]]' _ "$H" "$S/symlink-find-hint.py" "$T/words.json"
 python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"A=1 " * 4800 + "find ~/linkdir"}}, sys.stdout)' > "$T/assigns.json"
 chk "hook long assignment prefix hints within 2 s" bash -c 'out="$(HOME="$1" timeout 2 python3 "$2" < "$3")"; [[ $? == 0 && -n $out ]]' _ "$H" "$S/symlink-find-hint.py" "$T/assigns.json"
+python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"find \"" + "$(" * 6000 + "\""}}, sys.stdout)' > "$T/unbalanced.json"
+chk "hook many unclosed substitutions bounded" bash -c 'out="$(HOME="$1" timeout 2 python3 "$2" < "$3")"; [[ $? == 0 && -z $out ]]' _ "$H" "$S/symlink-find-hint.py" "$T/unbalanced.json"
+python3 -c 'import json,sys; h=sys.argv[1]; json.dump({"tool_name":"Bash","tool_input":{"command":"echo \"" + "$(" * 6000 + "\"; find " + h + "/linkdir"}}, sys.stdout)' "$H" > "$T/unbalanced-find.json"
+chk "hook unclosed substitutions still reaches later find" bash -c 'out="$(HOME="$1" timeout 2 python3 "$2" < "$3")"; [[ $? == 0 && $out == *additionalContext* ]]' _ "$H" "$S/symlink-find-hint.py" "$T/unbalanced-find.json"
 chk "hook heredoc body silent" test -z "$(bash_in "cat <<E\\nfind $H/linkdir x\\nE")"
 chk "piped stdin still searches repo" grep -q "./README.md" <<<"$(cd "$R" && echo zzz | HOME="$H" "$B/token-reduce-paths.sh" quokka)"
 echo 'garbage{' | hook >"$T/g.out"; chk "hook garbage rc0 silent" test $? -eq 0 -a ! -s "$T/g.out"
