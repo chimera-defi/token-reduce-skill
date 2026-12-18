@@ -54,6 +54,20 @@ if [[ -z $root ]]; then
   is_repo_root "$d" && root="$d"
 fi
 canon() { local p="$1"; while [[ $p == //* ]]; do p=${p#/}; done; printf '%s' "$p"; }
+norm() {  # lexical cleanup for a path cd could not enter; never touches the disk
+  local p="$1" pre="" seg out=()
+  [[ $p == /* ]] && pre=/
+  local IFS=/
+  for seg in $p; do
+    case $seg in
+      ''|.) ;;
+      ..) if (( ${#out[@]} )); then out=("${out[@]:0:${#out[@]}-1}")
+          elif [[ -z $pre ]]; then out+=(..); fi ;;
+      *) out+=("$seg") ;;
+    esac
+  done
+  if (( ${#out[@]} )); then printf '%s%s' "$pre" "${out[*]}"; else printf '%s' "$pre"; fi
+}
 root="$(cd -- "$root" 2>/dev/null && pwd -P)" || { echo 'token-reduce: cannot enter the search root' >&2; exit 2; }
 root="$(canon "$root")"
 contains() { [[ $2 == "$1" || $2 == "$1"/* || ( $1 == / && $2 == /* ) ]]; }
@@ -61,10 +75,11 @@ protect=()
 add_protected_home() {
   local h="$1" p w
   [[ -n $h ]] || return 0
-  p="$(cd -- "$h" 2>/dev/null && pwd -P)" || p="$h"
+  p="$(cd -- "$h" 2>/dev/null && pwd -P)" || p="$(norm "$h")"
   p="$(canon "$p")"
   [[ -n $p ]] && protect+=("$p")
-  w="$(cd -- "$p/workspace" 2>/dev/null && pwd -P)" || w=""
+  w=""
+  [[ -n $p ]] && { w="$(cd -- "$p/workspace" 2>/dev/null && pwd -P)" || w=""; }
   [[ -n $w ]] && protect+=("$(canon "$w")")
 }
 add_protected_home "${HOME:-}"
