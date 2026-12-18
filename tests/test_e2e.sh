@@ -65,6 +65,10 @@ chk "snippet fallback matches mawk order" test "$out" = "$out2"
 printf 'def send_message(): pass\n' > "$R/"$'send\tmessage.py'
 chk "tab in filename reports full path" bash -c 'grep -qxF "$1" <<<"$2"' _ $'./send\tmessage.py' "$(run "$B/token-reduce-paths.sh" send message)"
 rm "$R/"$'send\tmessage.py'
+printf 'quokka\n' > "$R/"$'nl\nname.txt'
+chk "newline in filename reported whole (paths)" bash -c '[[ $2 == *"./$1"* ]]' _ $'nl\nname.txt' "$(run "$B/token-reduce-paths.sh" quokka)"
+chk "newline in filename reported whole (snippet)" bash -c '[[ $2 == *"./$1"* ]]' _ $'nl\nname.txt' "$(run "$B/token-reduce-snippet.sh" quokka)"
+rm "$R/"$'nl\nname.txt'
 python3 -c 'import sys; open(sys.argv[1],"w").write("zebra x\n"*30000)' "$R/many.txt"
 out="$( (ulimit -f 512; cd "$R" && HOME="$H" "$B/token-reduce-snippet.sh" zebra) 2>"$T/err")"; rc=$?
 chk "snippet hit output is capped before the temp file" bash -c '[[ $1 == 0 && ! -s $3 && $2 == *./many.txt* && $(grep -c "^many.txt:" <<<"$2") == 40 ]]' _ "$rc" "$out" "$T/err"
@@ -146,6 +150,10 @@ chk "huge query keeps path match and stderr clean" bash -c '[[ $1 == 0 && $2 == 
 out="$(run "$B/token-reduce-snippet.sh" wombatfile "$a90" "$b90" "$c90" 2>"$T/err")"; rc=$?
 chk "huge query snippet keeps path match and stderr clean" bash -c '[[ $1 == 0 && $2 == *./wombatfile_name.md* && ! -s $3 ]]' _ "$rc" "$out" "$T/err"
 rm "$R/wombatfile_name.md"; unset a90 b90 c90
+huge="$(printf '!%.0s' $(seq 1 50000))"
+out="$(run "$B/token-reduce-paths.sh" "$huge" "$huge" "$huge" 2>"$T/err"; echo "rc=$?")"
+chk "huge fallback query is searched, not an rg error" bash -c '[[ $1 == *"No results found."*rc=0* && ! -s $2 ]]' _ "$out" "$T/err"
+unset huge
 
 hook() { HOME="$H" python3 "$S/symlink-find-hint.py"; }
 bash_in() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" | hook; }

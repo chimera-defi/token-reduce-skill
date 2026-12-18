@@ -77,26 +77,54 @@ cd -- "$root" || { echo 'token-reduce: cannot enter the search root' >&2; exit 2
 # hidden files are repo files too, but VCS internals are not; content search skips big and data files
 hf=(--hidden -g '!**/.git' -g '!**/.git/**')
 cx=(--max-filesize 1M -g '!artifacts/token-reduction/**' -g '!*.{jsonl,ndjson,log,csv,tsv}')
-tmp="$(mktemp)" || { echo 'token-reduce: could not create a temp file' >&2; exit 1; }
-trap 'rm -f -- "$tmp"' EXIT
+pf=""; tmp="$(mktemp)" || { echo 'token-reduce: could not create a temp file' >&2; exit 1; }
+trap 'rm -f -- "$tmp" ${pf:+"$pf"}' EXIT
+if [[ ${#words[@]} -eq 0 && ${#query} -gt 100000 ]]; then
+  pf="$(mktemp)" || { echo 'token-reduce: could not create a temp file' >&2; exit 1; }
+  printf '%s' "$query" > "$pf" || { echo 'token-reduce: could not write a pattern file' >&2; exit 1; }
+  pat=(-f "$pf")
+fi
+# a NUL-safe awk reads rg's --null output, so a newline in a file name cannot split a path;
+# records in the line-based sort stream escape backslash, tab and newline
+awkbin=""; for a in mawk awk; do
+  type -P "$a" >/dev/null || continue
+  [[ "$(printf 'a\0b\0' | "$a" 'BEGIN{RS="\0"}{n++} END{print n+0}' 2>/dev/null)" == 2 ]] && { awkbin="$a"; break; }
+done
+nul=0; [[ -n $awkbin ]] && nul=1; awkbin="${awkbin:-awk}"
+nullopt=""; [[ $nul == 1 ]] && nullopt=--null
+esc_awk='function esc(s,   o,i,c){o="";for(i=1;i<=length(s);i++){c=substr(s,i,1)
+    if(c=="\\")o=o"\\\\";else if(c=="\t")o=o"\\t";else if(c=="\n")o=o"\\n";else o=o c}return o}
+  function unesc(s,   o,i,c){o="";for(i=1;i<=length(s);i++){c=substr(s,i,1)
+    if(c!="\\"){o=o c;continue}i++
+    if(i>length(s)){o=o"\\";break}c=substr(s,i,1)
+    if(c=="t")o=o"\t";else if(c=="n")o=o"\n";else o=o c}return o}'
+# rg prints binary-file notices on stdout without the NUL path separator; they are not hits.
+# a notice about a file whose name has a newline spans several lines, so hold path fragments
+# until a NUL-bearing line proves they are a real path, and drop them with the notice
+warn_filter='BEGIN{RS="\n"}
+  index($0,"\0") {if(buf!=""){printf "%s",buf; buf=""} print; next}
+  /: (WARNING: stopped searching binary file|binary file matches)/ {buf=""; next}
+  {buf=buf $0 "\n"}
+  END {if(buf!="") printf "%s",buf}'
 merge_st() { local r="$1"; [[ $r -le 1 || $st -eq 124 ]] || st=$r; }
 scan_paths() {  # rank file paths by how many query words they contain; returns rg's status
-  timeout 20 rg --files "${hf[@]}" -g '!artifacts/token-reduction/**' 2>/dev/null \
-    | awk '
+  timeout 20 rg --files "${hf[@]}" -g '!artifacts/token-reduction/**' $nullopt 2>/dev/null \
+    | "$awkbin" -v nul="$nul" "$esc_awk"'
         BEGIN {
           cnt=0; while ((getline l < "/dev/fd/3") > 0) { q = cnt++ ? q "\n" l : l }
           n=0; while ((getline l < "/dev/fd/4") > 0) if (l != "") {
             m=split(l,a," "); for (i=1;i<=m;i++) w[++n]=a[i]
           }
           if (!n) { w[1]=q; n=1 }
+          RS = nul ? "\0" : "\n"
         }
-        {p=tolower($0); s=0; for(i=1;i<=n;i++) if(index(p,w[i])) s++; if(s) printf "P\t%d\t%s\n", s, $0}' \
+        $0 != "" {p=tolower($0); s=0; for(i=1;i<=n;i++) if(index(p,w[i])) s++; if(s) printf "P\t%d\t%s\n", s, esc($0)}' \
         3<<<"${query,,}" 4<<<"${words[*]:-}"
   local r=${PIPESTATUS[0]}
   return "$r"
 }
 rank() { sort -s -t$'\t' -k1,1r -k2,2nr -k3 \
-  | awk -F'\t' -v top="$top" '{p=$3; for(i=4;i<=NF;i++) p=p "\t" $i; if(!seen[p]++ && n++ < top) print "./" p}'; }
+  | "$awkbin" -F'\t' -v top="$top" "$esc_awk"'{p=$3; for(i=4;i<=NF;i++) p=p "\t" $i; if(!seen[p]++ && n++ < top) print "./" unesc(p)}'; }
 st=0
 if [[ $verb == paths ]]; then
   scan_paths > "$tmp"
@@ -104,8 +132,21 @@ if [[ $verb == paths ]]; then
   pcount=0
   while (( pcount < top )) && IFS= read -r _; do pcount=$((pcount + 1)); done < "$tmp"
   if (( pcount < top )); then
-    timeout 20 rg -c -i -F --no-messages "${hf[@]}" "${cx[@]}" "${pat[@]}" . 2>/dev/null </dev/null \
-      | sed 's/^\(\.\/\)\?\(.*\):\([0-9][0-9]*\)$/C\t\3\t\2/' >> "$tmp"
+    if [[ $nul == 1 ]]; then
+      timeout 20 rg -c --null -i -F --no-messages "${hf[@]}" "${cx[@]}" "${pat[@]}" . 2>/dev/null </dev/null \
+        | "$awkbin" "$warn_filter" \
+        | "$awkbin" "$esc_awk"' BEGIN{RS="\0"}
+          NR==1 {p=$0; next}
+          {i=index($0,"\n"); if(!i) next
+           s=p; if(substr(s,1,2)=="./") s=substr(s,3)
+           printf "C\t%s\t%s\n", substr($0,1,i-1), esc(s)
+           p=substr($0,i+1)}' >> "$tmp"
+    else
+      timeout 20 rg -c -i -F --no-messages "${hf[@]}" "${cx[@]}" "${pat[@]}" . 2>/dev/null </dev/null \
+        | "$awkbin" "$esc_awk"' {if(match($0, /:[0-9]+$/)) {
+            s=substr($0,1,RSTART-1); if(substr(s,1,2)=="./") s=substr(s,3)
+            printf "C\t%s\t%s\n", substr($0,RSTART+1), esc(s)} }' >> "$tmp"
+    fi
     merge_st "${PIPESTATUS[0]}"
   fi
   list="$(set -o pipefail; rank < "$tmp")"
@@ -119,17 +160,24 @@ else
       scan_paths; merge_st "$?"
       # one rg pass feeds both the per-file counts and the printed hits;
       # keep only the first 40 hit lines so a common query cannot fill /tmp
-      prog='{i=index($0,@SEP@); if(i) {
+      rgcmd=(timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${hf[@]}" "${cx[@]}" "${pat[@]}" .)
+      if [[ $nul == 1 ]]; then
+        "${rgcmd[@]}" 2>/dev/null </dev/null \
+          | "$awkbin" "$warn_filter" \
+          | HF="$tmp" "$awkbin" "$esc_awk"' BEGIN{RS="\0"}
+            NR==1 {p=$0; if(substr(p,1,2)=="./") p=substr(p,3); next}
+            {i=index($0,"\n"); if(!i) next
+             line=substr($0,1,i-1)
+             if(p!="") {c[p]++; if(nh<40) {print p ":" line > ENVIRON["HF"]; nh++}}
+             p=substr($0,i+1); if(substr(p,1,2)=="./") p=substr(p,3)}
+            END {for(p in c) printf "C\t%d\t%s\n", c[p], esc(p)}'
+      else
+        "${rgcmd[@]}" 2>/dev/null </dev/null | tr '\0' '\001' \
+          | HF="$tmp" "$awkbin" "$esc_awk"' {i=index($0,"\001"); if(i) {
               p=substr($0,1,i-1); if(substr(p,1,2)=="./") p=substr(p,3); c[p]++
               if(nh<40) {print p ":" substr($0,i+1) > ENVIRON["HF"]; nh++}
             }}
-            END {for(p in c) printf "C\t%d\t%s\n", c[p], p}'
-      rgcmd=(timeout 20 rg -n --null -i -F --no-messages --max-columns 200 "${hf[@]}" "${cx[@]}" "${pat[@]}" .)
-      if type -P mawk >/dev/null && [[ "$(printf 'a\0b\n' | mawk '{print index($0,"\0")}' 2>/dev/null)" == 2 ]]; then
-        "${rgcmd[@]}" 2>/dev/null </dev/null | HF="$tmp" mawk "${prog/@SEP@/\"\\0\"}"
-      else
-        "${rgcmd[@]}" 2>/dev/null </dev/null | tr '\0' '\001' \
-          | HF="$tmp" awk "${prog/@SEP@/\"\\001\"}"
+            END {for(p in c) printf "C\t%d\t%s\n", c[p], esc(p)}'
       fi
       merge_st "${PIPESTATUS[0]}"
       exit "$st"
