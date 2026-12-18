@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Deterministic latency benchmark for the two hot entry points. Run: bash tests/bench_perf.sh
 set -u
+export LC_ALL=C
 S="$(cd "$(dirname "${BASH_SOURCE[0]}")/../scripts" && pwd)"
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-T="$(cd "$T" && pwd -P)"
+tmp="$(mktemp -d)" || { echo 'bench: could not create a temp folder' >&2; exit 1; }
+trap 'rm -rf -- "$tmp"' EXIT
+T="$(cd -- "$tmp" 2>/dev/null && pwd -P)" || { echo 'bench: cannot enter the temp folder' >&2; exit 1; }
 repo="$T/repo"; home="$T/home"
 mkdir -p "$repo" "$home/real"
 ln -s "$home/real" "$home/linkdir"
@@ -60,10 +62,15 @@ time_case() {
     end=${EPOCHREALTIME/./}
     printf '%s\n' "$((end-start))" >>"$times"
   done
+  if (( rc != 0 )); then
+    printf '%-22s FAILED rc=%s\n' "$label" "$rc"
+    failed=1
+    return 1
+  fi
   if [[ -n $input ]]; then
-    /usr/bin/time -f '%M' -o "$timefile" "$@" <"$input" >/dev/null 2>/dev/null
+    /usr/bin/time -q -f '%M' -o "$timefile" "$@" <"$input" >/dev/null 2>/dev/null
   else
-    /usr/bin/time -f '%M' -o "$timefile" "$@" >/dev/null 2>/dev/null
+    /usr/bin/time -q -f '%M' -o "$timefile" "$@" >/dev/null 2>/dev/null
   fi
   local stats median mean min max maxrss sha lines errbytes hashin
   stats="$(sort -n "$times" | awk '{a[NR]=$1; sum+=$1} END{printf "%.1f %.1f %.1f %.1f", a[int((NR+1)/2)]/1000, sum/NR/1000, a[1]/1000, a[NR]/1000}')"
@@ -84,6 +91,7 @@ time_case() {
     "$label" "$median" "$mean" "$min" "$max" "$maxrss" "$rc" "$sha" "$lines" "$errbytes"
 }
 
+failed=0
 printf 'fixture files=4201 bytes=%s\n' "$(du -sk "$repo" | awk '{print $1}')"
 time_case hook-no-find "$T/hook-nofind.json" /usr/bin/python3 "$S/symlink-find-hint.py"
 time_case hook-find-word "$T/hook-findword.json" /usr/bin/python3 "$S/symlink-find-hint.py"
@@ -92,3 +100,4 @@ time_case paths-path-heavy '' "$S/token-reduce-paths.sh" session send timers
 time_case paths-content-only '' "$S/token-reduce-paths.sh" wombat
 time_case snippet-content '' "$S/token-reduce-snippet.sh" quokka
 time_case paths-no-hit '' "$S/token-reduce-paths.sh" zz-no-such-token
+exit "$failed"
