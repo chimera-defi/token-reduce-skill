@@ -238,6 +238,7 @@ chk "hook quoted heredoc delimiter with a space stays silent" test -z "$(bash_in
 chk "hook partly quoted heredoc delimiter stays silent" test -z "$(bash_in "cat <<E'OF'\nfind $H/linkdir\nEOF")"
 chk "hook ANSI-C quoted heredoc delimiter stays silent" test -z "$(bash_in "cat <<\$'EOF'\nfind $H/linkdir\nEOF")"
 chk "hook ANSI-C escaped heredoc delimiter stays silent" test -z "$(bash_in "cat <<\$'E\\\\x4fF'\nfind $H/linkdir\nEOF")"
+chk "hook multiline ANSI-C quote does not open a heredoc" grep -q additionalContext <<<"$(bash_in "echo \$'it\\\\'s\\n<<EOF\\n'\\nfind $H/linkdir\\nEOF")"
 chk "hook locale-quoted heredoc delimiter stays silent" test -z "$(bash_in 'cat <<$\"EOF\"\nfind '"$H"'/linkdir\nEOF')"
 chk "hook double-quoted heredoc backslash before space is literal" test -z "$(bash_in 'cat <<\"E\\ F\"\nfind '"$H"'/linkdir\nE\\ F')"
 chk "hook wrapper path and number" grep -q additionalContext <<<"$(bash_in '/usr/bin/timeout 3 find ~/linkdir')"
