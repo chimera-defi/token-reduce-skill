@@ -584,6 +584,30 @@ def shell_c_command(seg, i):
     return None
 
 
+def find_hint(seg, i, cwd):  # the hint for a symlinked find starting point, if any
+    j = i + 1
+    while j < len(seg):  # find globals before the starting points: -P is the default, -D/-O take a value
+        a = seg[j]
+        if a == "-P":
+            j += 1
+        elif a == "-D":
+            j += 2
+        elif a.startswith(("-D", "-O")):
+            j += 1
+        else:
+            break
+    for a in seg[j:]:
+        if a.startswith(("-", "(", "!")):
+            break
+        shown = a.translate(LIT_UNMASK)
+        p = os.path.join(cwd, expand(a).translate(LIT_UNMASK))  # a relative path is relative to the call's cwd
+        if not p.endswith("/") and os.path.islink(p) and os.path.isdir(p):
+            msg = (f"find hint: '{shown}' is a symlink to a directory; find does not descend "
+                   f"a symlinked start folder without a trailing slash. Use '{shown}/' or find -L.")
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": msg}}
+    return None
+
+
 def check(cmd, cwd=""):
     cmd = re.sub(r"^\s*rtk\s+(proxy\s+)?", "", cmd)
     stack, sep = [], ""
@@ -677,26 +701,9 @@ def check(cmd, cwd=""):
                     return inner
         if i is None or os.path.basename(seg[i]) != "find" or any(a in ("-L", "-H", "-follow") for a in seg):
             continue
-        j = i + 1
-        while j < len(seg):  # find globals before the starting points: -P is the default, -D/-O take a value
-            a = seg[j]
-            if a == "-P":
-                j += 1
-            elif a == "-D":
-                j += 2
-            elif a.startswith(("-D", "-O")):
-                j += 1
-            else:
-                break
-        for a in seg[j:]:
-            if a.startswith(("-", "(", "!")):
-                break
-            shown = a.translate(LIT_UNMASK)
-            p = os.path.join(cwd, expand(a).translate(LIT_UNMASK))  # a relative path is relative to the call's cwd
-            if not p.endswith("/") and os.path.islink(p) and os.path.isdir(p):
-                msg = (f"find hint: '{shown}' is a symlink to a directory; find does not descend "
-                       f"a symlinked start folder without a trailing slash. Use '{shown}/' or find -L.")
-                return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": msg}}
+        hint = find_hint(seg, i, cwd)
+        if hint:
+            return hint
 
 
 try:
