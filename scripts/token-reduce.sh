@@ -73,6 +73,12 @@ root="$(canon "$root")"
 contains() { [[ $2 == "$1" || $2 == "$1"/* || ( $1 == / && $2 == /* ) ]]; }
 is_under() { [[ $1 == "$2" || $1 == "$2"/* ]]; }
 protect=(); private=()
+add_private_path() {  # a folder or file the search root must not be inside of
+  local c="$1"
+  [[ -n $c && ( -e $c || -L $c ) ]] || return 0
+  c="$(cd -- "$c" 2>/dev/null && pwd -P)" || c="$(norm "$c")"
+  [[ -n $c ]] && private+=("$(canon "$c")")
+}
 add_protected_home() {
   local h="$1" p w c
   [[ -n $h ]] || return 0
@@ -83,17 +89,18 @@ add_protected_home() {
   [[ -n $p ]] && { w="$(cd -- "$p/workspace" 2>/dev/null && pwd -P)" || w=""; }
   [[ -n $w ]] && protect+=("$(canon "$w")")
   # a private folder is refused when it is the search root, not only when the root contains it
-  for c in "$p/secrets" ${w:+"$w/secrets" "$w/agent-memory"}; do
-    [[ -n $c && ( -e $c || -L $c ) ]] || continue
-    c="$(cd -- "$c" 2>/dev/null && pwd -P)" || c="$(norm "$c")"
-    [[ -n $c ]] && private+=("$(canon "$c")")
+  [[ -n $p ]] || return 0
+  add_private_path "$p/secrets"
+  if [[ -n $w ]]; then
+    add_private_path "$w/secrets"
+    add_private_path "$w/agent-memory"
+  fi
+  # credential stores are never a repo to search as a whole
+  for c in .ssh .gnupg .aws .docker .kube .password-store .config/gcloud; do
+    add_private_path "$p/$c"
   done
   [[ -n $w ]] || return 0
-  for c in "$w"/*[hH][oO][lL][dD][oO][uU][tT]*; do
-    [[ -e $c || -L $c ]] || continue
-    c="$(cd -- "$c" 2>/dev/null && pwd -P)" || c="$(norm "$c")"
-    [[ -n $c ]] && private+=("$(canon "$c")")
-  done
+  for c in "$w"/*[hH][oO][lL][dD][oO][uU][tT]*; do add_private_path "$c"; done
 }
 add_protected_home "${HOME:-}"
 # the account's passwd home is protected even when the caller overrides HOME
