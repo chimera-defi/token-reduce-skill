@@ -71,9 +71,10 @@ norm() {  # lexical cleanup for a path cd could not enter; never touches the dis
 root="$(cd -- "$root" 2>/dev/null && pwd -P)" || { echo 'token-reduce: cannot enter the search root' >&2; exit 2; }
 root="$(canon "$root")"
 contains() { [[ $2 == "$1" || $2 == "$1"/* || ( $1 == / && $2 == /* ) ]]; }
-protect=()
+is_under() { [[ $1 == "$2" || $1 == "$2"/* ]]; }
+protect=(); private=()
 add_protected_home() {
-  local h="$1" p w
+  local h="$1" p w c
   [[ -n $h ]] || return 0
   p="$(cd -- "$h" 2>/dev/null && pwd -P)" || p="$(norm "$h")"
   p="$(canon "$p")"
@@ -81,6 +82,18 @@ add_protected_home() {
   w=""
   [[ -n $p ]] && { w="$(cd -- "$p/workspace" 2>/dev/null && pwd -P)" || w=""; }
   [[ -n $w ]] && protect+=("$(canon "$w")")
+  # a private folder is refused when it is the search root, not only when the root contains it
+  for c in "$p/secrets" ${w:+"$w/secrets" "$w/agent-memory"}; do
+    [[ -n $c && ( -e $c || -L $c ) ]] || continue
+    c="$(cd -- "$c" 2>/dev/null && pwd -P)" || c="$(norm "$c")"
+    [[ -n $c ]] && private+=("$(canon "$c")")
+  done
+  [[ -n $w ]] || return 0
+  for c in "$w"/*[hH][oO][lL][dD][oO][uU][tT]*; do
+    [[ -e $c || -L $c ]] || continue
+    c="$(cd -- "$c" 2>/dev/null && pwd -P)" || c="$(norm "$c")"
+    [[ -n $c ]] && private+=("$(canon "$c")")
+  done
 }
 add_protected_home "${HOME:-}"
 # the account's passwd home is protected even when the caller overrides HOME
@@ -94,8 +107,11 @@ refused=0
 for p in ${protect[@]+"${protect[@]}"}; do
   if contains "$root" "$p"; then refused=1; break; fi
 done
+for p in ${private[@]+"${private[@]}"}; do
+  if is_under "$root" "$p"; then refused=1; break; fi
+done
 if [[ $refused == 1 ]]; then
-  echo 'token-reduce: not searching $HOME or ~/workspace as a whole; cd into a repo or set TOKEN_REDUCE_REPO_ROOT to one' >&2
+  echo 'token-reduce: not searching $HOME, ~/workspace or a private folder in them; cd into a repo or set TOKEN_REDUCE_REPO_ROOT to one' >&2
   exit 2
 fi
 

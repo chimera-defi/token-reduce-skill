@@ -7,10 +7,11 @@ T="$(cd "$T" && pwd -P)"; fails=0
 ok() { echo "PASS $1"; }; bad() { echo "FAIL $1 ${2:-}"; fails=$((fails+1)); }
 chk() { local n="$1"; shift; if "$@"; then ok "$n"; else bad "$n"; fi; }
 
-H="$T/home"; R="$H/workspace/proj"; mkdir -p "$R/src" "$R/docs" "$H/workspace/agent-memory" "$H/workspace/secrets" "$H/workspace/x-holdout" "$H/real"
+H="$T/home"; R="$H/workspace/proj"; mkdir -p "$R/src" "$R/docs" "$H/workspace/agent-memory" "$H/workspace/secrets" "$H/workspace/x-holdout" "$H/secrets" "$H/real"
 echo 'def send_message(): pass' > "$R/src/session_send.py"; echo 'session timers' > "$R/docs/timers.md"
 echo 'readme: the quokka marker' > "$R/README.md"; echo 'send timers' > "$R/docs/send_timers_notes.md"
 for d in agent-memory secrets x-holdout; do echo 'send_message timers quokka' > "$H/workspace/$d/n.md"; done
+echo 'send_message timers quokka' > "$H/secrets/n.md"
 git -C "$R" init -q && git -C "$R" add -A
 ln -s "$H/real" "$H/linkdir"
 ln -s "$H/real" "$H/p (1)"
@@ -98,6 +99,11 @@ refuse "home" "$H" ""
 refuse "workspace" "$H/workspace" ""
 refuse "root override" "$R" "$H"
 refuse "symlinked workspace" "$T/wslink" ""
+refuse "workspace secrets" "$H/workspace/secrets" ""
+refuse "workspace agent-memory" "$H/workspace/agent-memory" ""
+refuse "workspace holdout" "$H/workspace/x-holdout" ""
+refuse "home secrets" "$H/secrets" ""
+refuse "root override private" "$R" "$H/workspace/secrets"
 mkdir -p "$T/home2" "$T/ws2/secrets"; echo 'send_message timers quokka' > "$T/ws2/secrets/n.md"; ln -s "$T/ws2" "$T/home2/workspace"
 refuse "workspace is a symlink" "$T/ws2" "" "$T/home2"
 chk "repo search after refusals" grep -q './README.md' <<<"$(run "$B/token-reduce-paths.sh" quokka)"
