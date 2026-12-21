@@ -1,0 +1,10 @@
+branch: lane/land-fresh-token-reduce-skill-1221b-swarm
+tip sha: 12b1a0e3d3a5fdcd27c63127ec210f31cfd6c79b (boot commit on default tip 2ae835f6d41639643d0e20c7695f2aa377231256)
+branches merged: none
+branches left out: all source branches - ledger /home/agents/.sessions/launcher-ledger/swarm/STATUS.tsv and LAND_READY.tsv are absent, and no lane/<id>-swarm refs exist in this worktree (only this branch and refs/swarm/head at the tip)
+tests before (tip, rg installed): 4 FAILED, 306 PASS
+tests after: 4 FAILED, 306 PASS (identical: unreadable root, unreadable file, deploy unenterable, deploy cannot-enter; all due to running as root)
+introduced failures: none
+files over 15 or 400 changed lines: none
+notes: worktree has no origin remote and no source branch refs; no merges possible
+VERDICT: blocked missing ledger and source branch refs
