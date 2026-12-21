@@ -72,12 +72,18 @@ root="$(cd -- "$root" 2>/dev/null && pwd -P)" || { echo 'token-reduce: cannot en
 root="$(canon "$root")"
 contains() { [[ $2 == "$1" || $2 == "$1"/* || ( $1 == / && $2 == /* ) ]]; }
 is_under() { [[ $1 == "$2" || $1 == "$2"/* ]]; }
-protect=(); private=()
+protect=(); private=(); credential=()
 add_private_path() {  # a folder or file the search root must not be inside of
   local c="$1"
   [[ -n $c && ( -e $c || -L $c ) ]] || return 0
   c="$(cd -- "$c" 2>/dev/null && pwd -P)" || c="$(norm "$c")"
   [[ -n $c ]] && private+=("$(canon "$c")")
+}
+add_credential_path() {  # like add_private_path, but a git repo inside it stays searchable
+  local c="$1"
+  [[ -n $c && ( -e $c || -L $c ) ]] || return 0
+  c="$(cd -- "$c" 2>/dev/null && pwd -P)" || c="$(norm "$c")"
+  [[ -n $c ]] && credential+=("$(canon "$c")")
 }
 add_protected_home() {
   local h="$1" p w c
@@ -95,10 +101,11 @@ add_protected_home() {
     add_private_path "$w/secrets"
     add_private_path "$w/agent-memory"
   fi
-  # credential stores are never a repo to search as a whole
-  for c in .ssh .gnupg .aws .docker .kube .password-store .config/gcloud; do
+  # credential stores are never searched as a whole; an installed skill checkout inside one is a repo
+  for c in .ssh .gnupg .aws .docker .kube .password-store .config/gcloud .config/gh; do
     add_private_path "$p/$c"
   done
+  for c in .codex .claude .gemini; do add_credential_path "$p/$c"; done
   [[ -n $w ]] || return 0
   for c in "$w"/*[hH][oO][lL][dD][oO][uU][tT]*; do add_private_path "$c"; done
 }
@@ -117,6 +124,11 @@ done
 for p in ${private[@]+"${private[@]}"}; do
   if is_under "$root" "$p"; then refused=1; break; fi
 done
+if [[ $refused == 0 ]]; then
+  for p in ${credential[@]+"${credential[@]}"}; do
+    if is_under "$root" "$p" && ! is_repo_root "$root"; then refused=1; break; fi
+  done
+fi
 if [[ $refused == 1 ]]; then
   echo 'token-reduce: not searching $HOME, ~/workspace or a private folder in them; cd into a repo or set TOKEN_REDUCE_REPO_ROOT to one' >&2
   exit 2
