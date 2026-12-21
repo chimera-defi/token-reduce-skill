@@ -706,8 +706,11 @@ def check(cmd, cwd=""):
 
         while seg and seg[0] in CONTROL:  # shell grammar keywords are not the command being run
             seg = seg[1:]
-        if seg[:1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
-            cwd = cd_cwd(seg, cwd, lone)
+        k = 0
+        while k < len(seg) and assignment(seg[k]):
+            k += 1
+        if seg[k:k + 1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
+            cwd = cd_cwd(seg[k:], cwd, lone)
             continue
         i = command_start(seg)
         if i is not None and os.path.basename(seg[i]) in SHELLS:  # recurse into `bash -c '...'`
