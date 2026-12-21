@@ -167,37 +167,6 @@ DQUOTE = str.maketrans("()`~", "\x01\x02\x04\x06")
 UNMASK = str.maketrans("\x01\x02\x04", "()`")
 LIT_UNMASK = str.maketrans("\x05\x06", "$~")
 SUB = "\x03"  # stands for what $( ) or ` ` prints: not known here
-LITD = "\x05"  # a dollar made literal by single quotes or a backslash
-LITB = "\x06"  # a backtick made literal by an escape in double quotes
-ACTB = "\x07"  # an active backtick inside a double-quoted word
-LITT = "\x08"  # a tilde made literal by quotes or a backslash
-
-
-def dquoted(s):  # mask syntax in a double-quoted string, keeping active expansions findable
-    inner, out, i = s[1:-1], ['"'], 0
-    while i < len(inner):
-        c = inner[i]
-        if c == "\\" and i + 1 < len(inner):
-            nxt = inner[i + 1]
-            if nxt == "$":
-                out.append(LITD)
-            elif nxt == "`":
-                out.append(LITB)
-            else:
-                out.append(c + nxt)
-            i += 2
-            continue
-        if c == "`":
-            out.append(ACTB)
-        elif c == "~":
-            out.append(LITT)
-        elif c in "()":
-            out.append(c.translate(MASK))
-        else:
-            out.append(c)
-        i += 1
-    out.append('"')
-    return "".join(out)
 
 
 def plain(m):  # a quoted or escaped ( ) ` is text; a comment goes; the & of 2>&1 or &> separates nothing
