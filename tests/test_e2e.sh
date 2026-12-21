@@ -363,6 +363,9 @@ cr=0; for i in $(seq 8); do [[ ! -s "$K/e$i" ]] || cr=1; done
 chk "deploy concurrent apply succeeds without errors" test $cr -eq 0
 chk "deploy concurrent files executable" bash -c '[[ -x $1/.local/bin/token-reduce-paths && -x $1/.claude/hooks/token-reduce/symlink-find-hint.py ]]' _ "$K"
 chk "deploy concurrent leaves no temp files" bash -c 'shopt -s nullglob; a=("$1"/.local/bin/.token-reduce.* "$1"/.claude/hooks/token-reduce/.token-reduce.*); [[ ${#a[@]} -eq 0 ]]' _ "$K"
+UE="$T/unenterable"; mkdir "$UE"; chmod 000 "$UE"
+out="$(SKILL_ROOT="$UE" HOME="$T/uehome" bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?; chmod 700 "$UE"
+chk "deploy unenterable skill keeps path in diagnostic" bash -c '[[ $1 == 1 && -z $2 && $(cat "$3") == "deploy: cannot enter skill folder: $4" ]]' _ "$rc" "$out" "$T/err" "$UE"
 mkdir -p "$T/noskill"
 out="$(env -u SKILL_ROOT HOME="$T/noskill" bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?
 chk "deploy missing skill rc1 diagnostic" bash -c '[[ $1 == 1 && -z $2 && $(cat "$3") == "deploy: skill folder not found: "* ]]' _ "$rc" "$out" "$T/err"
