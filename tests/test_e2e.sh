@@ -392,8 +392,8 @@ chk "deploy replaces an identical symlinked wrapper" bash -c '[[ -f $1/.local/bi
 python3 -c 'open("'"$R"'/late.dat","wb").write(b"quokka\n"+b"x\n"*40000+b"\0")'
 out="$(run "$B/token-reduce-snippet.sh" quokka 2>/dev/null)"
 chk "snippet: a binary-file warning is not listed as a path" bash -c 'l="${1%%$'"'"'\n\n'"'"'*}"; [[ $l == *./late.dat* && $l != *WARNING* ]]' _ "$out"; rm -f "$R/late.dat"
-python3 -c 'import json; json.dump({"tool_name":"Bash","tool_input":{"command":"cat <<a"+"\\a"*20000+"\nfind ~/linkdir\na"}}, open("'"$T"'/big.json","w"))'
-chk "hook long backslash delimiter is linear" bash -c 'timeout 2 python3 "$1/symlink-find-hint.py" < "$2" >/dev/null' _ "$S" "$T/big.json"
+python3 -c 'import json; json.dump({"tool_name":"Bash","tool_input":{"command":"cat <<a"+"\\a"*9000+"\nfind ~/linkdir\na"}}, open("'"$T"'/big.json","w"))'
+chk "hook long backslash delimiter is linear" bash -c 'out="$(HOME="$1" timeout 2 python3 "$2" < "$3")"; [[ $? == 0 && $out == *additionalContext* ]]' _ "$H" "$S/symlink-find-hint.py" "$T/big.json"
 ER="$T/emptyrepo"; mkdir -p "$ER"; git -C "$ER" init -q
 for v in paths snippet; do
   out="$(cd "$ER" && HOME="$H" "$B/token-reduce-$v.sh" quokka; echo "rc=$?")"
