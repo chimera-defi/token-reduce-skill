@@ -12,9 +12,11 @@ Small helpers that keep agents from scanning whole repos to find one file.
 
 ## Install / deploy
 
-Run from the checkout root with Bash, ripgrep (`rg`), GNU coreutils, diffutils and `awk`/`sed` installed; the e2e tests also use Git. The Claude Code hook also needs Python 3.
+Clone the repo and run from its root with Bash, ripgrep (`rg`), GNU coreutils, diffutils, `awk`/`sed` and `grep` installed. The Claude Code hook and the e2e tests also need Python 3; the e2e tests also use Git.
 
 ```bash
+git clone https://github.com/chimera-defi/token-reduce-skill.git
+cd token-reduce-skill
 skills="$HOME/.claude/skills"  # for Codex use "$HOME/.codex/skills"
 mkdir -p "$skills"
 ln -sT "$PWD" "$skills/token-reduce"  # once
@@ -23,7 +25,7 @@ SKILL_ROOT="$PWD" scripts/deploy.sh --apply  # backs up replaced files under ~/b
 export PATH="$HOME/.local/bin:$PATH"  # the wrappers live here
 ```
 
-The deploy script installs wrappers in `~/.local/bin` for `token-reduce-{paths,snippet,adaptive}`, exit-2 stubs for the removed commands (`manage`, `settings`, `setup`, `structural`, `telemetry-sync`, `updates`), and copies the Claude Code hook. Verify with `token-reduce-paths <words>` inside any repo. For Claude Code, add this entry to the `hooks.PreToolUse` array in `~/.claude/settings.json`:
+The deploy script installs wrappers in `~/.local/bin` for `token-reduce-{paths,snippet,adaptive}`, exit-2 stubs for the removed commands (`manage`, `settings`, `setup`, `structural`, `telemetry-sync`, `updates`), and copies the Claude Code hook. Verify with `token-reduce-paths deploy hook` inside any repo. For Claude Code, add this entry to the `hooks.PreToolUse` array in `~/.claude/settings.json`:
 
 ```json
 {"matcher": "Bash", "hooks": [{"type": "command",

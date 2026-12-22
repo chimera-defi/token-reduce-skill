@@ -7,10 +7,13 @@ T="$(cd "$T" && pwd -P)"; fails=0
 ok() { echo "PASS $1"; }; bad() { echo "FAIL $1 ${2:-}"; fails=$((fails+1)); }
 chk() { local n="$1"; shift; if "$@"; then ok "$n"; else bad "$n"; fi; }
 
-H="$T/home"; R="$H/workspace/proj"; mkdir -p "$R/src" "$R/docs" "$H/workspace/agent-memory" "$H/workspace/secrets" "$H/workspace/x-holdout" "$H/real"
+H="$T/home"; R="$H/workspace/proj"; mkdir -p "$R/src" "$R/docs" "$H/workspace/agent-memory" "$H/workspace/secrets" "$H/workspace/x-holdout" "$H/secrets" "$H/.ssh" "$H/.codex/repo" "$H/real"
 echo 'def send_message(): pass' > "$R/src/session_send.py"; echo 'session timers' > "$R/docs/timers.md"
 echo 'readme: the quokka marker' > "$R/README.md"; echo 'send timers' > "$R/docs/send_timers_notes.md"
 for d in agent-memory secrets x-holdout; do echo 'send_message timers quokka' > "$H/workspace/$d/n.md"; done
+echo 'send_message timers quokka' > "$H/secrets/n.md"
+echo 'send_message timers quokka' > "$H/.ssh/id_ed25519"
+echo '{"token":"x"}' > "$H/.codex/auth.json"; git -C "$H/.codex/repo" init -q; echo 'send_message timers quokka' > "$H/.codex/repo/n.md"
 git -C "$R" init -q && git -C "$R" add -A
 ln -s "$H/real" "$H/linkdir"
 ln -s "$H/real" "$H/p (1)"
@@ -98,6 +101,14 @@ refuse "home" "$H" ""
 refuse "workspace" "$H/workspace" ""
 refuse "root override" "$R" "$H"
 refuse "symlinked workspace" "$T/wslink" ""
+refuse "workspace secrets" "$H/workspace/secrets" ""
+refuse "workspace agent-memory" "$H/workspace/agent-memory" ""
+refuse "workspace holdout" "$H/workspace/x-holdout" ""
+refuse "home secrets" "$H/secrets" ""
+refuse "home .ssh" "$H/.ssh" ""
+refuse "home .codex" "$H/.codex" ""
+chk "repo inside .codex is searched" grep -q './n.md' <<<"$(cd "$H/.codex/repo" && HOME="$H" "$B/token-reduce-paths.sh" send_message)"
+refuse "root override private" "$R" "$H/workspace/secrets"
 mkdir -p "$T/home2" "$T/ws2/secrets"; echo 'send_message timers quokka' > "$T/ws2/secrets/n.md"; ln -s "$T/ws2" "$T/home2/workspace"
 refuse "workspace is a symlink" "$T/ws2" "" "$T/home2"
 chk "repo search after refusals" grep -q './README.md' <<<"$(run "$B/token-reduce-paths.sh" quokka)"
@@ -284,6 +295,7 @@ chk "hook cd far/.. goes back the way it came" grep -q additionalContext <<<"$(b
 chk "hook cd -P far/.. resolves the symlink physically" test -z "$(bash_cwd "$H" 'cd -P far/.. && find linkdir')"
 chk "hook cd option order picks the last of -L and -P" bash -c '[[ -z $1 && $2 == *additionalContext* ]]' _ "$(bash_cwd "$H" 'cd -L -P far/.. && find linkdir')" "$(bash_cwd "$H" 'cd -P -L far/.. && find linkdir')"
 chk "hook cd with two operands fails and leaves cwd alone" test -z "$(bash_cwd "$H/real" "cd $H extra; find linkdir")"
+chk "hook env assignment before cd still applies" grep -q additionalContext <<<"$(bash_cwd "$H/real" 'true && FOO=1 cd .. && find linkdir')"
 chk "hook cd in a function body does not leak outward" test -z "$(bash_cwd "$H/real" "f() { cd $H; }; find linkdir")"
 chk "hook cd in a function body does not hide a later find" grep -q additionalContext <<<"$(bash_cwd "$H" "f() { cd real; }; find linkdir")"
 chk "hook multi-line function body does not leak" test -z "$(bash_cwd "$H/real" "f() {\ncd $H\n}\nfind linkdir")"
@@ -362,6 +374,9 @@ cr=0; for i in $(seq 8); do [[ ! -s "$K/e$i" ]] || cr=1; done
 chk "deploy concurrent apply succeeds without errors" test $cr -eq 0
 chk "deploy concurrent files executable" bash -c '[[ -x $1/.local/bin/token-reduce-paths && -x $1/.claude/hooks/token-reduce/symlink-find-hint.py ]]' _ "$K"
 chk "deploy concurrent leaves no temp files" bash -c 'shopt -s nullglob; a=("$1"/.local/bin/.token-reduce.* "$1"/.claude/hooks/token-reduce/.token-reduce.*); [[ ${#a[@]} -eq 0 ]]' _ "$K"
+UE="$T/unenterable"; mkdir "$UE"; chmod 000 "$UE"
+out="$(SKILL_ROOT="$UE" HOME="$T/uehome" bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?; chmod 700 "$UE"
+chk "deploy unenterable skill keeps path in diagnostic" bash -c '[[ $1 == 1 && -z $2 && $(cat "$3") == "deploy: cannot enter skill folder: $4" ]]' _ "$rc" "$out" "$T/err" "$UE"
 mkdir -p "$T/noskill"
 out="$(env -u SKILL_ROOT HOME="$T/noskill" bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?
 chk "deploy missing skill rc1 diagnostic" bash -c '[[ $1 == 1 && -z $2 && $(cat "$3") == "deploy: skill folder not found: "* ]]' _ "$rc" "$out" "$T/err"
@@ -391,8 +406,8 @@ chk "deploy replaces an identical symlinked wrapper" bash -c '[[ -f $1/.local/bi
 python3 -c 'open("'"$R"'/late.dat","wb").write(b"quokka\n"+b"x\n"*40000+b"\0")'
 out="$(run "$B/token-reduce-snippet.sh" quokka 2>/dev/null)"
 chk "snippet: a binary-file warning is not listed as a path" bash -c 'l="${1%%$'"'"'\n\n'"'"'*}"; [[ $l == *./late.dat* && $l != *WARNING* ]]' _ "$out"; rm -f "$R/late.dat"
-python3 -c 'import json; json.dump({"tool_name":"Bash","tool_input":{"command":"cat <<a"+"\\a"*20000+"\nfind ~/linkdir\na"}}, open("'"$T"'/big.json","w"))'
-chk "hook long backslash delimiter is linear" bash -c 'timeout 2 python3 "$1/symlink-find-hint.py" < "$2" >/dev/null' _ "$S" "$T/big.json"
+python3 -c 'import json; json.dump({"tool_name":"Bash","tool_input":{"command":"cat <<a"+"\\a"*9000+"\nfind ~/linkdir\na"}}, open("'"$T"'/big.json","w"))'
+chk "hook long backslash delimiter is linear" bash -c 'out="$(HOME="$1" timeout 2 python3 "$2" < "$3")"; [[ $? == 0 && $out == *additionalContext* ]]' _ "$H" "$S/symlink-find-hint.py" "$T/big.json"
 ER="$T/emptyrepo"; mkdir -p "$ER"; git -C "$ER" init -q
 for v in paths snippet; do
   out="$(cd "$ER" && HOME="$H" "$B/token-reduce-$v.sh" quokka; echo "rc=$?")"
