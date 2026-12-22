@@ -726,11 +726,16 @@ def check(cmd, cwd=""):
         while k < len(seg) and assignment(seg[k]):
             k += 1
         m = k  # builtin/command/time in front of cd still runs the cd itself
+        external = False  # after command/builtin, `time` is the time program, not the shell keyword
         while m < len(seg) and seg[m] in ("builtin", "command", "time"):
             if seg[m] == "builtin":
                 m += 1
+                external = True
             elif seg[m] == "command":
                 m = skip_command_wrapper(seg, m)
+                external = True
+            elif external:
+                break
             else:
                 m = skip_time(seg, m)
             if m is None:
