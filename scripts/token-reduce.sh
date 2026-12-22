@@ -6,14 +6,16 @@ unset CDPATH
 usage() { echo "usage: token-reduce-paths <words...> | token-reduce-snippet <words...>
 Lists up to 20 candidate files, 10 plus file:line hits for snippet (paths are ./rel to the repo root)."; }
 name="$(basename "$0")"; verb=""
-case "${1:-}" in
-  paths|snippet) verb="$1"; shift ;;
-  -h|--help) usage; exit 0 ;;
-  *) case "$name" in
-       *snippet*) verb=snippet ;;
-       *paths*|*adaptive*) verb=paths ;;
-       token-reduce|token-reduce.sh) ;;
-       *) echo "token-reduce: '$name' was removed; use token-reduce-paths <words>" >&2; exit 2 ;;
+case "$name" in  # an alias name fixes the verb, so "paths" or "snippet" stays a query word
+  *snippet*) verb=snippet ;;
+  *paths*|*adaptive*) verb=paths ;;
+  *) case "${1:-}" in
+       paths|snippet) verb="$1"; shift ;;
+       -h|--help) ;;
+       *) case "$name" in
+            token-reduce|token-reduce.sh) ;;
+            *) echo "token-reduce: '$name' was removed; use token-reduce-paths <words>" >&2; exit 2 ;;
+          esac ;;
      esac ;;
 esac
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac

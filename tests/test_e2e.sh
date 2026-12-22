@@ -79,6 +79,7 @@ rm "$R/many.txt"
 chk "adaptive alias" grep -q './README.md' <<<"$(run "$B/token-reduce-adaptive.sh" quokka)"
 chk "verb arg" grep -q './README.md' <<<"$(run "$S/token-reduce.sh" paths quokka)"
 chk "verb snippet arg" grep -q '^src/session_send.py:1:def send_message' <<<"$(run "$S/token-reduce.sh" snippet send_message)"
+chk "alias keeps a verb-named first query word" grep -q './src/session_send.py' <<<"$(run "$B/token-reduce-paths.sh" snippet send_message)"
 out="$(run "$S/token-reduce.sh" --help 2>"$T/err")"; rc=$?
 chk "canonical --help rc0 usage" bash -c '[[ $1 == 0 && $2 == usage:* ]]' _ "$rc" "$out"
 run "$S/token-reduce.sh" >/dev/null 2>"$T/err"; rc=$?
