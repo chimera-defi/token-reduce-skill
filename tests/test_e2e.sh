@@ -79,6 +79,7 @@ rm "$R/many.txt"
 chk "adaptive alias" grep -q './README.md' <<<"$(run "$B/token-reduce-adaptive.sh" quokka)"
 chk "verb arg" grep -q './README.md' <<<"$(run "$S/token-reduce.sh" paths quokka)"
 chk "verb snippet arg" grep -q '^src/session_send.py:1:def send_message' <<<"$(run "$S/token-reduce.sh" snippet send_message)"
+chk "alias keeps a verb-named first query word" grep -q './src/session_send.py' <<<"$(run "$B/token-reduce-paths.sh" snippet send_message)"
 out="$(run "$S/token-reduce.sh" --help 2>"$T/err")"; rc=$?
 chk "canonical --help rc0 usage" bash -c '[[ $1 == 0 && $2 == usage:* ]]' _ "$rc" "$out"
 run "$S/token-reduce.sh" >/dev/null 2>"$T/err"; rc=$?
@@ -457,7 +458,7 @@ PY
 then ok "hook closed stdout rc0 silent"; else bad "hook closed stdout rc0 silent"; fi
 out="$(env -u HOME bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?
 chk "deploy unset HOME rc1 diagnostic" bash -c '[[ $1 == 1 && -z $2 && $(cat "$3") == "deploy: HOME is not set" ]]' _ "$rc" "$out" "$T/err"
-out="$(HOME= bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?
+out="$(HOME='' bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?
 chk "deploy empty HOME rc1 diagnostic" bash -c '[[ $1 == 1 && -z $2 && $(cat "$3") == "deploy: HOME is not set" ]]' _ "$rc" "$out" "$T/err"
 out="$(SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --dry-run extra >"$T/out" 2>"$T/err")"; rc=$?
 chk "deploy extra arg rc2 usage" bash -c '[[ $1 == 2 && ! -s $2 && $(cat "$3") == usage:* ]]' _ "$rc" "$T/out" "$T/err"
