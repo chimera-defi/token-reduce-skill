@@ -440,10 +440,10 @@ def skip_sudo(seg, i):
             i += 2 if name in one_long and "=" not in t else 1
             continue
         if t.startswith("-") and t != "-":
-            if any(c in modes for c in t[1:]):  # validate/list/edit/version modes do not run it
-                return None
             advance = 1
-            for k, ch in enumerate(t[1:], 1):
+            for k, ch in enumerate(t[1:], 1):  # letters up to a value-taking option; its rest is the value
+                if ch in modes:  # validate/list/edit/version modes do not run it
+                    return None
                 if ch in one_short:
                     advance = 2 if k == len(t) - 1 else 1
                     break
@@ -725,8 +725,23 @@ def check(cmd, cwd=""):
         k = 0
         while k < len(seg) and assignment(seg[k]):
             k += 1
-        if seg[k:k + 1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
-            cwd = cd_cwd(seg[k:], cwd, lone)
+        m = k  # builtin/command/time in front of cd still runs the cd itself
+        external = False  # after command/builtin, `time` is the time program, not the shell keyword
+        while m < len(seg) and seg[m] in ("builtin", "command", "time"):
+            if seg[m] == "builtin":
+                m += 1
+                external = True
+            elif seg[m] == "command":
+                m = skip_command_wrapper(seg, m)
+                external = True
+            elif external:
+                break
+            else:
+                m = skip_time(seg, m)
+            if m is None:
+                break
+        if m is not None and seg[m:m + 1] == ["cd"]:  # later relative paths start from here; `cd -` is left alone
+            cwd = cd_cwd(seg[m:], cwd, lone)
             continue
         i = command_start(seg)
         if i is not None and os.path.basename(seg[i]) in SHELLS:  # recurse into `bash -c '...'`
