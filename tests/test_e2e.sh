@@ -457,7 +457,7 @@ PY
 then ok "hook closed stdout rc0 silent"; else bad "hook closed stdout rc0 silent"; fi
 out="$(env -u HOME bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?
 chk "deploy unset HOME rc1 diagnostic" bash -c '[[ $1 == 1 && -z $2 && $(cat "$3") == "deploy: HOME is not set" ]]' _ "$rc" "$out" "$T/err"
-out="$(HOME= bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?
+out="$(HOME='' bash "$S/deploy.sh" --dry-run 2>"$T/err")"; rc=$?
 chk "deploy empty HOME rc1 diagnostic" bash -c '[[ $1 == 1 && -z $2 && $(cat "$3") == "deploy: HOME is not set" ]]' _ "$rc" "$out" "$T/err"
 out="$(SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --dry-run extra >"$T/out" 2>"$T/err")"; rc=$?
 chk "deploy extra arg rc2 usage" bash -c '[[ $1 == 2 && ! -s $2 && $(cat "$3") == usage:* ]]' _ "$rc" "$T/out" "$T/err"
