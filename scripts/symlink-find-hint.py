@@ -356,6 +356,8 @@ def function_form(seg, nxt):  # "header" starts f() or function f; "inline" is f
 
 
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+REDIR = re.compile(r"^[0-9]*(?:<<<|<<-|<<|>>|<>|>&|<&|>\||<|>)")
+REDIR_WORD = re.compile(r"^[0-9]*(?:<<<|<<-|<<|>>|<>|>&|<&|>\||<|>)$")
 DURATION = re.compile(
     r"(?:\+?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
     r"|0[xX](?:[0-9a-fA-F]+(?:\.[0-9a-fA-F]*)?|\.[0-9a-fA-F]+)(?:[pP][+-]?\d+)?)"
@@ -364,6 +366,19 @@ DURATION = re.compile(
 
 def assignment(t):
     return ASSIGN.match(t) is not None
+
+
+def strip_leading_redirs(seg):
+    kept, i = [], 0
+    while i < len(seg):
+        t = seg[i]
+        if assignment(t):
+            kept.append(t); i += 1; continue
+        if REDIR.match(t):
+            i += 2 if REDIR_WORD.fullmatch(t) else 1
+            continue
+        break
+    return kept + seg[i:]
 
 
 def skip_command_wrapper(seg, i):  # command(1) -v/-V only look up the command; only -p is transparent
@@ -665,6 +680,7 @@ def check(cmd, cwd=""):
     stack, sep = [], ""
     fn, fn_pending = None, False  # a function body runs later, if at all; its cwd changes are local
     for seg, nxt in segments(cmd):
+        seg = strip_leading_redirs(seg)
         raw = seg
         for ch in sep:  # a `cd` inside ( ... ) or $( ... ) ends with it
             if ch == "(":
