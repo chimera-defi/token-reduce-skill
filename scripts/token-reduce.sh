@@ -124,11 +124,11 @@ for p in ${protect[@]+"${protect[@]}"}; do
   if contains "$root" "$p"; then refused=1; break; fi
 done
 for p in ${private[@]+"${private[@]}"}; do
-  if is_under "$root" "$p"; then refused=1; break; fi
+  if contains "$root" "$p" || is_under "$root" "$p"; then refused=1; break; fi
 done
 if [[ $refused == 0 ]]; then
   for p in ${credential[@]+"${credential[@]}"}; do
-    if is_under "$root" "$p" && ! is_repo_root "$root"; then refused=1; break; fi
+    if contains "$root" "$p" || { is_under "$root" "$p" && ! is_repo_root "$root"; }; then refused=1; break; fi
   done
 fi
 if [[ $refused == 1 ]]; then
