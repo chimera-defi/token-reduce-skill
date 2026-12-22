@@ -23,13 +23,18 @@ def ansi_c_word(line, j):  # j is just past the opening quote of $'...'
         if e in simple:
             out.append(simple[e]); continue
         if e in "01234567":
-            out.append(chr(int(e, 8))); continue
-        if e == "x":
-            k = j
-            while k < n and k - j < 2 and line[k] in "0123456789abcdefABCDEF":
+            val, k = int(e, 8), j
+            while k < n and k - j < 2 and line[k] in "01234567":
+                val = val * 8 + int(line[k]); k += 1
+            out.append(chr(val & 0xff)); j = k; continue
+        if e in "xuU":
+            limit, k = (2 if e == "x" else 4 if e == "u" else 8), j
+            while k < n and k - j < limit and line[k] in "0123456789abcdefABCDEF":
                 k += 1
             if k > j:
                 out.append(chr(int(line[j:k], 16))); j = k; continue
+        if e == "c" and j < n:
+            out.append(chr(ord(line[j]) & 0x1f)); j += 1; continue
         out.append("\\" + e)
     return None
 def heredoc_word(line, j):  # delimiter word after shell quote removal
@@ -288,15 +293,20 @@ def skip_command_wrapper(seg, i):
     return i
 def skip_env(seg, i):
     i += 1
+    long_one = ("--unset", "--chdir", "--split-string")
+    signals = ("--block-signal", "--default-signal", "--ignore-signal")
     while i < len(seg):
         t = seg[i]
         if t == "--":
             return i + 1
-        if t == "-" or assignment(t) or t in ("-i", "-0", "-v"):
+        if t == "-" or assignment(t):
             i += 1; continue
-        if t in ("-u", "-C", "-S", "--unset", "--chdir", "--split-string"):
+        if t in ("-i", "-0", "-v", "--ignore-environment", "--null", "--debug",
+                 "--list-signal-handling") or t in signals:
+            i += 1; continue
+        if t in ("-u", "-C", "-S") or t in long_one:
             i += 2; continue
-        if re.match(r"^-[uCS].", t) or t.startswith(("--unset=", "--chdir=", "--split-string=")):
+        if re.match(r"^-[uCS].", t) or any(t.startswith(x + "=") for x in long_one + signals):
             i += 1; continue
         if t.startswith("-"):
             return None
@@ -304,8 +314,9 @@ def skip_env(seg, i):
     return i
 def skip_sudo(seg, i):
     i += 1; one_short = "ughpCDRTrtU"; modes = "vleVK"
+    one_long = ("--user", "--group", "--host", "--prompt", "--close-from", "--chdir",
+                "--chroot", "--command-timeout", "--role", "--type", "--other-user")
     mode_long = ("--version", "--help", "--list", "--validate", "--edit")
-    one_long = ("--user", "--group", "--host", "--prompt", "--chdir")
     while i < len(seg):
         t = seg[i]
         if t == "--":
@@ -353,6 +364,7 @@ def skip_nice(seg, i):
     return i
 def skip_gnu_time(seg, i):
     i += 1; one = ("-f", "-o", "--format", "--output")
+    noarg_long = ("--append", "--portability", "--quiet", "--verbose")
     while i < len(seg):
         t = seg[i]
         if t == "--":
@@ -365,6 +377,8 @@ def skip_gnu_time(seg, i):
             name = t.split("=", 1)[0]
             if name in one:
                 i += 1 if "=" in t else 2; continue
+            if t in noarg_long:
+                i += 1; continue
             return None
         advance = 1
         for k, ch in enumerate(t[1:], 1):
@@ -387,7 +401,7 @@ def skip_time(seg, i, external=False):
     return i
 def skip_xargs(seg, i):
     i += 1; one = ("-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter",
-           "--max-lines", "--max-args", "--max-procs", "--max-chars")
+           "--max-lines", "--max-args", "--max-procs", "--max-chars", "--process-slot-var")
     noarg = ("-0", "-o", "-p", "-r", "-t", "-x", "-e", "-i", "--null", "--open-tty",
              "--interactive", "--no-run-if-empty", "--verbose", "--exit", "--show-limits")
     while i < len(seg):
@@ -434,7 +448,7 @@ def shell_c_command(seg, i):
         if t in ("-", "+"):
             break
         if t.startswith("--"):
-            if t.split("=", 1)[0] in ("--help", "--version"):
+            if t in ("--help", "--version", "--dump-po-strings", "--dump-strings"):
                 return None
             j += 2 if t.split("=", 1)[0] in ("--rcfile", "--init-file") and "=" not in t else 1
             continue
