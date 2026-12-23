@@ -435,7 +435,8 @@ def command_start(seg):
         if j is None or j <= i:
             return None
         external = external or name != "time" or time_external; i = j
-        if name in ("env", "sudo"):  # only these wrappers take VAR=VAL assignments; elsewhere it is the command word
+        # only env, sudo and the shell keyword time take VAR=VAL; elsewhere it is the command word
+        if name in ("env", "sudo") or (name == "time" and not time_external):
             while i < len(seg) and assignment(seg[i]):
                 i += 1
     return None
