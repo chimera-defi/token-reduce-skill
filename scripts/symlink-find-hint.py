@@ -422,7 +422,7 @@ def command_start(seg):
     i = 0
     while i < len(seg) and assignment(seg[i]):
         i += 1
-    external = False
+    external = i > 0  # after VAR=VAL, bash runs time as a program, not as its keyword
     while i < len(seg):
         name = os.path.basename(seg[i]); time_external = external or "/" in seg[i]
         if name not in LEAD:
@@ -435,10 +435,10 @@ def command_start(seg):
         if j is None or j <= i:
             return None
         external = external or name != "time" or time_external; i = j
-        # only env, sudo and the shell keyword time take VAR=VAL; elsewhere it is the command word
-        if name in ("env", "sudo") or (name == "time" and not time_external):
+        # only env, sudo (not after --) and the shell keyword time take VAR=VAL; elsewhere it is the command word
+        if name == "env" or (name == "sudo" and seg[i - 1] != "--") or (name == "time" and not time_external):
             while i < len(seg) and assignment(seg[i]):
-                i += 1
+                i += 1; external = True
     return None
 SHELLS = ("bash", "sh", "zsh")
 def shell_c_command(seg, i):
