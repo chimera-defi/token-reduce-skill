@@ -396,8 +396,9 @@ def skip_time(seg, i, external=False):
     if external:
         return skip_gnu_time(seg, i)
     i += 1
-    while i < len(seg) and seg[i] == "-p":
-        i += 1
+    for flag in ("-p", "--"):  # the shell keyword takes each once, in this order
+        if i < len(seg) and seg[i] == flag:
+            i += 1
     return i
 def skip_xargs(seg, i):
     i += 1; one = ("-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter",
@@ -422,7 +423,7 @@ def command_start(seg):
     i = 0
     while i < len(seg) and assignment(seg[i]):
         i += 1
-    external = False
+    external = i > 0  # after VAR=VAL, bash runs time as a program, not as its keyword
     while i < len(seg):
         name = os.path.basename(seg[i]); time_external = external or "/" in seg[i]
         if name not in LEAD:
@@ -435,8 +436,10 @@ def command_start(seg):
         if j is None or j <= i:
             return None
         external = external or name != "time" or time_external; i = j
-        while i < len(seg) and assignment(seg[i]):
-            i += 1
+        # only env, sudo (not after --) and the shell keyword time take VAR=VAL; elsewhere it is the command word
+        if name == "env" or (name == "sudo" and seg[i - 1] != "--") or (name == "time" and not time_external):
+            while i < len(seg) and assignment(seg[i]):
+                i += 1; external = True
     return None
 SHELLS = ("bash", "sh", "zsh")
 def shell_c_command(seg, i):
@@ -539,8 +542,11 @@ def check(cmd, cwd=""):
             fn_pending = False
             if lead[0] == "{":
                 fn = {"depth": 0, "cwd": cwd, "stack": list(stack)}
-        if fn is None and lead:
-            form = function_form(lead, nxt)
+        fseg = lead  # a brace group or control keyword may precede the definition: { ! f() { ... }; }
+        while fseg and fseg[0] in CONTROL:
+            fseg = fseg[1:]
+        if fn is None and fseg:
+            form = function_form(fseg, nxt)
             if form == "header":
                 fn_pending = True; continue
             if form == "inline":
