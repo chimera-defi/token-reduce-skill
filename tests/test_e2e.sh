@@ -317,6 +317,7 @@ chk "hook find inside a brace function body is silent" test -z "$(bash_in 'f() {
 chk "hook find inside a function-keyword body is silent" test -z "$(bash_in 'function f { find ~/linkdir; }')"
 chk "hook find inside a nested function body is silent" test -z "$(bash_in 'f() { if :; then find ~/linkdir; fi; }')"
 chk "hook nested group in a function body still restores cwd" grep -q additionalContext <<<"$(bash_cwd "$H" "f() { if :; then { cd real; }; fi; }; find linkdir")"
+chk "hook function definition after a brace group does not leak" test -z "$(bash_cwd "$H/real" "{ f() { cd $H; }; }; find linkdir")"
 chk "hook quoted path with brackets still hints" grep -q additionalContext <<<"$(bash_cwd "$H" 'find \"p (1)\" -name x')"
 python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"echo " + "1 find " * 2800 + "~/linkdir"}}, sys.stdout)' > "$T/words.json"
 chk "hook 2,800 number-find pairs bounded and silent" bash -c 'out="$(HOME="$1" timeout 2 python3 "$2" < "$3")"; [[ $? == 0 && -z $out ]]' _ "$H" "$S/symlink-find-hint.py" "$T/words.json"

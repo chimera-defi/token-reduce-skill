@@ -540,8 +540,11 @@ def check(cmd, cwd=""):
             fn_pending = False
             if lead[0] == "{":
                 fn = {"depth": 0, "cwd": cwd, "stack": list(stack)}
-        if fn is None and lead:
-            form = function_form(lead, nxt)
+        fseg = lead  # a brace group or control keyword may precede the definition: { ! f() { ... }; }
+        while fseg and fseg[0] in CONTROL:
+            fseg = fseg[1:]
+        if fn is None and fseg:
+            form = function_form(fseg, nxt)
             if form == "header":
                 fn_pending = True; continue
             if form == "inline":
