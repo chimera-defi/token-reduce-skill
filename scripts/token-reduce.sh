@@ -109,6 +109,12 @@ add_protected_home() {
     add_private_path "$p/$c"
   done
   for c in .codex .claude .gemini; do add_credential_path "$p/$c"; done
+  if [[ -n $w ]]; then
+    for c in .ssh .gnupg .aws .docker .kube .password-store .config/gcloud .config/gh; do
+      add_private_path "$w/$c"
+    done
+    for c in .codex .claude .gemini; do add_credential_path "$w/$c"; done
+  fi
   for c in "$p"/*[hH][oO][lL][dD][oO][uU][tT]*; do add_private_path "$c"; done
   [[ -n $w ]] || return 0
   for c in "$w"/*[hH][oO][lL][dD][oO][uU][tT]*; do add_private_path "$c"; done
