@@ -435,8 +435,9 @@ def command_start(seg):
         if j is None or j <= i:
             return None
         external = external or name != "time" or time_external; i = j
-        while i < len(seg) and assignment(seg[i]):
-            i += 1
+        if name in ("env", "sudo"):  # only these wrappers take VAR=VAL assignments; elsewhere it is the command word
+            while i < len(seg) and assignment(seg[i]):
+                i += 1
     return None
 SHELLS = ("bash", "sh", "zsh")
 def shell_c_command(seg, i):

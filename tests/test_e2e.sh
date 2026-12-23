@@ -218,6 +218,7 @@ chk "hook time cd then relative find hints" grep -q additionalContext <<<"$(bash
 chk "hook builtin cd into real dir stays silent" test -z "$(bash_in "builtin cd $H/real && find linkdir -name x")"
 chk "hook command time cd does not move cwd" test -z "$(bash_in "command time cd $H && find linkdir -name x")"
 chk "hook env options still reach find" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in "env -i FOO=1 find $H/linkdir")" "$(bash_in "env -- FOO=1 find $H/linkdir")"
+chk "hook timeout assignment argument is not an env assignment" test -z "$(bash_in "timeout 5 FOO=1 find $H/linkdir")"
 chk "hook time nice command options still reach find" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* && $3 == *additionalContext* ]]' _ "$(bash_in "time -p find $H/linkdir")" "$(bash_in "nice -n5 find $H/linkdir")" "$(bash_in "command -- find $H/linkdir")"
 chk "hook GNU time output option still reaches find" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* && $3 == *additionalContext* ]]' _ "$(bash_in "/usr/bin/time -o $T/time.out find $H/linkdir")" "$(bash_in "env time -o $T/time.out find $H/linkdir")" "$(bash_in "command time -o $T/time.out find $H/linkdir")"
 chk "hook nested shell time is not GNU time" test -z "$(bash_in "time time -o $T/time.out find $H/linkdir")"
