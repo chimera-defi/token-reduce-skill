@@ -238,7 +238,7 @@ def segments(cmd):
 LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "timeout")
 CONTROL = ("if", "then", "elif", "else", "while", "until", "do", "{", "!", "coproc")
 def function_name(t):
-    return t not in CONTROL and re.match(r"^[^\s;&|()<>{}]+$", t) is not None
+    return t not in CONTROL and "=" not in t and re.match(r"^[^\s;&|()<>{}]+$", t) is not None
 CONTROL_NOBRACE = tuple(x for x in CONTROL if x != "{")
 def lead_words(seg):
     i = 0
