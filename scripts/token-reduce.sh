@@ -60,10 +60,11 @@ norm() {  # lexical cleanup for a path cd could not enter; never touches the dis
   local p="$1" pre="" seg out=()
   [[ $p == /* ]] && pre=/
   local IFS=/
-  for seg in $p; do
+  while [[ -n $p ]]; do  # split on / without globbing the segments
+    if [[ $p == */* ]]; then seg=${p%%/*}; p=${p#*/}; else seg=$p; p=""; fi
     case $seg in
       ''|.) ;;
-      ..) if (( ${#out[@]} )); then out=("${out[@]:0:${#out[@]}-1}")
+      ..) if (( ${#out[@]} )) && [[ ${out[${#out[@]}-1]} != .. ]]; then out=("${out[@]:0:${#out[@]}-1}")
           elif [[ -z $pre ]]; then out+=(..); fi ;;
       *) out+=("$seg") ;;
     esac
