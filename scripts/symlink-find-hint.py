@@ -396,8 +396,9 @@ def skip_time(seg, i, external=False):
     if external:
         return skip_gnu_time(seg, i)
     i += 1
-    while i < len(seg) and seg[i] == "-p":
-        i += 1
+    for flag in ("-p", "--"):  # the shell keyword takes each once, in this order
+        if i < len(seg) and seg[i] == flag:
+            i += 1
     return i
 def skip_xargs(seg, i):
     i += 1; one = ("-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter",
