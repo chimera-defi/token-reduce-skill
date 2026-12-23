@@ -338,8 +338,8 @@ chk "hook timeout infinite duration find" grep -q additionalContext <<<"$(bash_i
 chk "hook coproc find hints" grep -q additionalContext <<<"$(bash_in "coproc find $H/linkdir")"
 chk "hook path-prefixed wrappers hint" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in "/usr/bin/env find $H/linkdir")" "$(bash_in "/usr/bin/sudo find $H/linkdir")"
 chk "hook double-quoted substitution uses current cwd" grep -q additionalContext <<<"$(bash_cwd "$H" 'echo \"$(find linkdir)\"')"
-chk "hook cd to a literal \$HOME folder silent" test -z "$(bash_cwd "$H" 'cd \$HOME && find linkdir')"
-chk "hook cd to a literal ~ folder silent" test -z "$(bash_cwd "$H" 'cd "~" && find linkdir')"
+chk "hook cd to a literal \$HOME folder silent" test -z "$(bash_cwd "$H" 'cd \\$HOME && find linkdir')"
+chk "hook cd to a literal ~ folder silent" test -z "$(bash_cwd "$H" 'cd \"~\" && find linkdir')"
 chk "hook cd -P still finds from the physical cwd" grep -q additionalContext <<<"$(bash_cwd "$H" 'cd -P far/.. && find ../linkdir')"
 chk "hook grouped cd options resolve in order" bash -c '[[ -z $1 && $2 == *additionalContext* ]]' _ "$(bash_cwd "$H" 'cd -LP far/.. && find linkdir')" "$(bash_cwd "$H" 'cd -PL far/.. && find linkdir')"
 
@@ -476,4 +476,10 @@ for r in 1 2 3; do
   rr=0; for i in $(seq 8); do [[ ! -s "$RK/e$i" ]] || rr=1; done
   chk "deploy concurrent over existing wrappers round $r" test $rr -eq 0
 done
+# norm only runs for a folder cd cannot enter, so it is tested on its own, from a folder whose files would match a glob
+NM="$T/norm"; mkdir -p "$NM"; : > "$NM/aXb"; : > "$NM/a_b"
+normed() { (cd "$NM" && set -u && eval "$(sed -n '/^norm() {/,/^}/p' "$S/token-reduce.sh")" && norm "$1"); }
+chk "norm keeps glob characters literal" test "$(normed '/p/a?b/*')" = '/p/a?b/*'
+chk "norm keeps consecutive leading .." test "$(normed '../..')|$(normed '../../a')" = '../..|../../a'
+chk "norm resolves .. and drops empty segments" test "$(normed '/a/b/../c//./d/')|$(normed 'a/../..')|$(normed '/..')" = '/a/c/d|..|/'
 [[ $fails -eq 0 ]] && echo "ALL PASS" || echo "$fails FAILED"; exit $((fails>0))
