@@ -7,7 +7,7 @@ T="$(cd "$T" && pwd -P)"; fails=0
 ok() { echo "PASS $1"; }; bad() { echo "FAIL $1 ${2:-}"; fails=$((fails+1)); }
 chk() { local n="$1"; shift; if "$@"; then ok "$n"; else bad "$n"; fi; }
 
-H="$T/home"; R="$H/workspace/proj"; mkdir -p "$R/src" "$R/docs" "$H/workspace/agent-memory" "$H/workspace/secrets" "$H/workspace/x-holdout" "$H/secrets" "$H/.ssh" "$H/.codex/repo" "$H/.config/gcloud" "$H/real"
+H="$T/home"; R="$H/workspace/proj"; mkdir -p "$R/src" "$R/docs" "$H/workspace/agent-memory" "$H/workspace/secrets" "$H/workspace/x-holdout" "$H/x-holdout" "$H/secrets" "$H/.ssh" "$H/.codex/repo" "$H/.config/gcloud" "$H/real"
 echo 'def send_message(): pass' > "$R/src/session_send.py"; echo 'session timers' > "$R/docs/timers.md"
 echo 'readme: the quokka marker' > "$R/README.md"; echo 'send timers' > "$R/docs/send_timers_notes.md"
 for d in agent-memory secrets x-holdout; do echo 'send_message timers quokka' > "$H/workspace/$d/n.md"; done
@@ -105,6 +105,7 @@ refuse "symlinked workspace" "$T/wslink" ""
 refuse "workspace secrets" "$H/workspace/secrets" ""
 refuse "workspace agent-memory" "$H/workspace/agent-memory" ""
 refuse "workspace holdout" "$H/workspace/x-holdout" ""
+refuse "home holdout" "$H/x-holdout" ""
 refuse "home secrets" "$H/secrets" ""
 refuse "home .ssh" "$H/.ssh" ""
 refuse "home .codex" "$H/.codex" ""
@@ -192,6 +193,7 @@ python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"comman
 chk "hook 10KB real find hint" bash -c 'HOME="$1" python3 "$2" < "$3" | grep -q additionalContext' _ "$H" "$S/symlink-find-hint.py" "$T/medium.json"
 chk "hook trailing slash silent" test -z "$(bash_in "find $H/linkdir/ -name x")"
 chk "hook -L silent" test -z "$(bash_in "find -L $H/linkdir")"
+chk "hook find -- before the path hints" grep -q additionalContext <<<"$(bash_in "find -- $H/linkdir -name x")"
 chk "hook real dir silent" test -z "$(bash_in "find $H/real -name x")"
 chk "hook ~ expands" grep -q additionalContext <<<"$(bash_in 'find ~/linkdir -name x')"
 chk "hook \$HOME + rtk + chain" grep -q additionalContext <<<"$(bash_in 'cd /tmp && rtk find $HOME/linkdir -type f | head')"

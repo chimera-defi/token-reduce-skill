@@ -472,6 +472,8 @@ def find_hint(seg, i, cwd):
     j = i + 1
     while j < len(seg):
         a = seg[j]
+        if a == "--":
+            j += 1; break
         if a == "-P":
             j += 1
         elif a == "-D":
