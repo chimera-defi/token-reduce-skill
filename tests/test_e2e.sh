@@ -192,6 +192,7 @@ python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"comman
 chk "hook 10KB real find hint" bash -c 'HOME="$1" python3 "$2" < "$3" | grep -q additionalContext' _ "$H" "$S/symlink-find-hint.py" "$T/medium.json"
 chk "hook trailing slash silent" test -z "$(bash_in "find $H/linkdir/ -name x")"
 chk "hook -L silent" test -z "$(bash_in "find -L $H/linkdir")"
+chk "hook find -- before the path hints" grep -q additionalContext <<<"$(bash_in "find -- $H/linkdir -name x")"
 chk "hook real dir silent" test -z "$(bash_in "find $H/real -name x")"
 chk "hook ~ expands" grep -q additionalContext <<<"$(bash_in 'find ~/linkdir -name x')"
 chk "hook \$HOME + rtk + chain" grep -q additionalContext <<<"$(bash_in 'cd /tmp && rtk find $HOME/linkdir -type f | head')"
