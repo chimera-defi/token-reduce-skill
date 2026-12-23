@@ -109,6 +109,7 @@ add_protected_home() {
     add_private_path "$p/$c"
   done
   for c in .codex .claude .gemini; do add_credential_path "$p/$c"; done
+  for c in "$p"/*[hH][oO][lL][dD][oO][uU][tT]*; do add_private_path "$c"; done
   [[ -n $w ]] || return 0
   for c in "$w"/*[hH][oO][lL][dD][oO][uU][tT]*; do add_private_path "$c"; done
 }
@@ -121,6 +122,26 @@ if [[ $passwd_home != /* ]]; then
 fi
 add_protected_home "$passwd_home"
 refused=0
+# a root inside a *holdout* folder in $HOME or ~/workspace is refused at any depth
+holdout_chain() {
+  local base="$1" rest seg
+  [[ $root == "$base" || $root == "$base"/* ]] || return 1
+  rest="${root#"$base"/}"
+  [[ -n $rest ]] || return 1
+  while IFS= read -r seg; do
+    [[ ${seg,,} == *holdout* ]] && return 0
+  done <<<"${rest//\//$'\n'}"
+  return 1
+}
+for h in "${HOME:-}" "$passwd_home"; do
+  [[ -n $h ]] || continue
+  b="$(cd -- "$h" 2>/dev/null && pwd -P)" || b="$(norm "$h")"
+  [[ -n $b ]] || continue
+  holdout_chain "$b" && { refused=1; break; }
+  bw="$(cd -- "$b/workspace" 2>/dev/null && pwd -P)" || bw=""
+  [[ -n $bw ]] || continue
+  holdout_chain "$bw" && { refused=1; break; }
+done
 for p in ${protect[@]+"${protect[@]}"}; do
   if contains "$root" "$p"; then refused=1; break; fi
 done
@@ -140,6 +161,16 @@ fi
 cd -- "$root" || { echo 'token-reduce: cannot enter the search root' >&2; exit 2; }
 # hidden files are repo files too, but VCS internals are not; content search skips big and data files
 hf=(--hidden -g '!**/.git' -g '!**/.git/**')
+inhome=0
+for h in "${HOME:-}" "$passwd_home"; do
+  [[ -n $h ]] || continue
+  b="$(cd -- "$h" 2>/dev/null && pwd -P)" || b="$(norm "$h")"
+  [[ -n $b ]] || continue
+  [[ $root == "$b" || $root == "$b"/* ]] && inhome=1
+  bw="$(cd -- "$b/workspace" 2>/dev/null && pwd -P)" || bw=""
+  [[ -n $bw && ( $root == "$bw" || $root == "$bw"/* ) ]] && inhome=1
+done
+[[ $inhome == 1 ]] && hf+=(--iglob '!*holdout*')
 cx=(--max-filesize 1M -g '!artifacts/token-reduction/**' -g '!*.{jsonl,ndjson,log,csv,tsv}')
 pf=""; tmp="$(mktemp)" || { echo 'token-reduce: could not create a temp file' >&2; exit 1; }
 trap 'rm -f -- "$tmp" ${pf:+"$pf"}' EXIT
