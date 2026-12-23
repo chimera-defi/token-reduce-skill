@@ -230,6 +230,8 @@ chk "hook if condition find hints" grep -q additionalContext <<<"$(bash_in "if f
 chk "hook for body find hints" grep -q additionalContext <<<"$(bash_in "for x in a; do find $H/linkdir; done")"
 chk "hook negated find hints" grep -q additionalContext <<<"$(bash_in "! find $H/linkdir")"
 chk "hook brace group find hints" grep -q additionalContext <<<"$(bash_in "{ find $H/linkdir; }")"
+chk "hook control-only segment before find" grep -q additionalContext <<<"$(bash_in "if true\\nthen\\nfind $H/linkdir -name x")"
+chk "hook redirect between keyword and find" grep -q additionalContext <<<"$(bash_in "if >/dev/null find $H/linkdir -name x; then echo; fi")"
 chk "hook loop keyword before find" grep -q additionalContext <<<"$(bash_in "while find $H/linkdir -name x; do echo; done")"
 chk "hook find on new line" grep -q additionalContext <<<"$(bash_in "cat <<E\\nx\\nE\\nfind $H/linkdir -name x")"
 out="$(bash_in "echo hi && FOO=1 >$T/redir find $H/linkdir")"

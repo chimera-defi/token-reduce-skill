@@ -563,6 +563,7 @@ def check(cmd, cwd=""):
             continue
         while seg and seg[0] in CONTROL:
             seg = seg[1:]
+        seg = strip_leading_redirs(seg)
         k = 0
         while k < len(seg) and assignment(seg[k]):
             k += 1
