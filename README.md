@@ -25,7 +25,7 @@ SKILL_ROOT="$PWD" scripts/deploy.sh --apply  # backs up replaced files under ~/b
 export PATH="$HOME/.local/bin:$PATH"  # the wrappers live here
 ```
 
-The deploy script installs wrappers in `~/.local/bin` for `token-reduce-{paths,snippet,adaptive}`, exit-2 stubs for the removed commands (`manage`, `settings`, `setup`, `structural`, `telemetry-sync`, `updates`), and copies the Claude Code hook. Verify with `token-reduce-paths deploy hook` inside any repo. For Claude Code, add this entry to the `hooks.PreToolUse` array in `~/.claude/settings.json`:
+The deploy script installs wrappers in `~/.local/bin` for `token-reduce-{paths,snippet,adaptive}`, exit-2 stubs for the removed commands (`manage`, `settings`, `setup`, `structural`, `telemetry-sync`, `updates`), and copies the Claude Code hook. Verify from the checkout: `cmp -s scripts/symlink-find-hint.py ~/.claude/hooks/token-reduce/symlink-find-hint.py && test -x ~/.local/bin/token-reduce-paths && echo installed` (prints `installed`). For Claude Code, add this entry to the `hooks.PreToolUse` array in `~/.claude/settings.json`:
 
 ```json
 {"matcher": "Bash", "hooks": [{"type": "command",
