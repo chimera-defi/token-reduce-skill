@@ -410,6 +410,8 @@ chk "deploy bad mode rc2 usage" bash -c '[[ $1 == 2 && ! -s $2 && $(cat "$3") ==
 echo "# changed" >> "$D/.local/bin/token-reduce-paths"
 SKILL_ROOT="$D/skill" HOME="$D" bash "$S/deploy.sh" --apply >/dev/null
 chk "deploy backs up overwritten" test -f "$D"/backups/token-reduce-*/token-reduce-paths
+VC="$(sed -n 's/.*Verify from the checkout: `\([^`]*\)`.*/\1/p' "$S/../README.md")"
+chk "README verify command confirms the installed hook and wrapper" bash -c '[[ $(cd "$1" && HOME="$2" bash -c "$3") == installed ]]' _ "$S/.." "$D" "$VC"
 DL="$T/dangle"; mkdir -p "$DL/skill/scripts" "$DL/.local/bin"; cp "$D/skill/scripts/"* "$DL/skill/scripts/"; ln -s "$DL/nowhere" "$DL/.local/bin/token-reduce-paths"
 SKILL_ROOT="$DL/skill" HOME="$DL" bash "$S/deploy.sh" --apply >/dev/null 2>"$DL/err"; rc=$?
 chk "deploy replaces a dangling symlink" bash -c '[[ $1 == 0 && -f $2/.local/bin/token-reduce-paths && ! -L $2/.local/bin/token-reduce-paths ]]' _ "$rc" "$DL"
