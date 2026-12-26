@@ -425,6 +425,8 @@ def command_start(seg):
         i += 1
     external = i > 0  # after VAR=VAL, bash runs time as a program, not as its keyword
     while i < len(seg):
+        if REDIR.match(seg[i]):
+            i += 2 if REDIR_WORD.fullmatch(seg[i]) else 1; continue
         name = os.path.basename(seg[i]); time_external = external or "/" in seg[i]
         if name not in LEAD:
             return i
