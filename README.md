@@ -36,15 +36,22 @@ If the skill link points at a detached worktree, update that worktree and run bo
 
 ## Uninstall
 
-Removes everything Install put on the host: the skill link, the `token-reduce-*` wrappers and stubs in `~/.local/bin`, the hook file under `~/.claude/hooks/token-reduce/`, and the `hooks.PreToolUse` entry in `~/.claude/settings.json` (other hooks are kept; editing that file needs `jq`). Backups under `~/backups/token-reduce-*` are left in place.
+Removes everything Install put on the host: the skill link, the nine `token-reduce-*` wrappers and stubs in `~/.local/bin`, the hook file under `~/.claude/hooks/token-reduce/`, and the `hooks.PreToolUse` entry in `~/.claude/settings.json` (other hooks are kept; editing that file needs `jq`). Backups under `~/backups/token-reduce-*` are left in place.
 
 ```bash
-rm -f "$HOME/.claude/skills/token-reduce" "$HOME/.codex/skills/token-reduce"
-rm -f "$HOME"/.local/bin/token-reduce-*
+for l in "$HOME/.claude/skills/token-reduce" "$HOME/.codex/skills/token-reduce"; do
+  if [[ -L $l ]]; then rm -f "$l"; fi
+done
+for n in paths snippet adaptive manage settings setup structural telemetry-sync updates; do
+  rm -f "$HOME/.local/bin/token-reduce-$n"
+done
+hash -r
 rm -f "$HOME/.claude/hooks/token-reduce/symlink-find-hint.py"
 rmdir "$HOME/.claude/hooks/token-reduce" 2>/dev/null || true
-if [[ -f "$HOME/.claude/settings.json" ]] && grep -q token-reduce/symlink-find-hint "$HOME/.claude/settings.json"; then
-  jq 'if (.hooks.PreToolUse|type)=="array" then .hooks.PreToolUse |= map(if (.hooks|type)=="array" and any(.hooks[]; (.command // "")|contains("token-reduce/symlink-find-hint")) then (.hooks |= map(select((.command // "")|contains("token-reduce/symlink-find-hint")|not))) | select(.hooks|length > 0) else . end) else . end' "$HOME/.claude/settings.json" > "$HOME/.claude/settings.json.tmp" && cat "$HOME/.claude/settings.json.tmp" > "$HOME/.claude/settings.json" && rm -f "$HOME/.claude/settings.json.tmp"
+s="$HOME/.claude/settings.json"
+ours='(.command // "") | contains(".claude/hooks/token-reduce/symlink-find-hint.py")'
+if [[ -f $s ]] && jq -e "any(.hooks.PreToolUse[]?.hooks[]?; $ours)" "$s" >/dev/null; then
+  t="$(mktemp)" && jq ".hooks.PreToolUse |= map(if any(.hooks[]?; $ours) then (.hooks |= map(select($ours | not))) | select(.hooks | length > 0) else . end)" "$s" > "$t" && cat "$t" > "$s" && rm -f "$t"
 fi
 ```
 
