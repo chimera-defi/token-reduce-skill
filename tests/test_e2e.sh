@@ -127,6 +127,13 @@ r1="$(cd "$R" && HOME="$H" TOKEN_REDUCE_REPO_ROOT="$T/gitlink" "$B/token-reduce-
 r2="$(cd "$R" && HOME="$H" TOKEN_REDUCE_REPO_ROOT="$SGD" "$B/token-reduce-paths.sh" x 2>/dev/null; echo $?)"
 r3="$(cd "$H/.config/crss" && HOME="$H" "$B/token-reduce-paths.sh" routing 2>/dev/null; echo $?)"
 chk "refuse .git symlink, separate git dir and .config/crss repo" bash -c '[[ $1 == 2 && $2 == 2 && $3 == 2 ]]' _ "$r1" "$r2" "$r3"
+mkdir -p "$H/.local/bin" "$H/.bun/bin" "$H/.foundry/bin" "$H/workspace/.local/bin"
+for d in "$H/.local/bin" "$H/.bun/bin" "$H/.foundry/bin" "$H/workspace/.local/bin"; do echo 'toolbin routing secret' > "$d/t.txt"; done
+refuse "toolbin home local" "$R" "$H/.local/bin"
+refuse "toolbin home bun" "$R" "$H/.bun/bin"
+refuse "toolbin home foundry" "$R" "$H/.foundry/bin"
+refuse "toolbin workspace local" "$R" "$H/workspace/.local/bin"
+refuse "toolbin cwd" "$H/.local/bin" ""
 refuse "root containing home" "$R" "$T"
 refuse "double-slash root" "$R" "//$H"
 refuse "double-slash workspace" "$R" "//$H/workspace"
