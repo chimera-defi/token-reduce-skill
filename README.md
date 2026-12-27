@@ -34,6 +34,29 @@ The deploy script installs wrappers in `~/.local/bin` for `token-reduce-{paths,s
 
 If the skill link points at a detached worktree, update that worktree and run both deploy commands from it. Restart running Claude Code sessions to pick up hook configuration changes.
 
+## Uninstall
+
+Removes everything Install put on the host: the skill link, the nine `token-reduce-*` wrappers and stubs in `~/.local/bin`, the hook file under `~/.claude/hooks/token-reduce/`, and the `hooks.PreToolUse` entry in `~/.claude/settings.json` (other hooks are kept; editing that file needs `jq`). Backups under `~/backups/token-reduce-*` are left in place.
+
+```bash
+for l in "$HOME/.claude/skills/token-reduce" "$HOME/.codex/skills/token-reduce"; do
+  if [[ -L $l ]]; then rm -f "$l"; fi
+done
+for n in paths snippet adaptive manage settings setup structural telemetry-sync updates; do
+  rm -f "$HOME/.local/bin/token-reduce-$n"
+done
+hash -r
+rm -f "$HOME/.claude/hooks/token-reduce/symlink-find-hint.py"
+rmdir "$HOME/.claude/hooks/token-reduce" 2>/dev/null || true
+s="$HOME/.claude/settings.json"
+ours='(.command // "") | contains(".claude/hooks/token-reduce/symlink-find-hint.py")'
+if [[ -f $s ]] && jq -e "any(.hooks.PreToolUse[]?.hooks[]?; $ours)" "$s" >/dev/null; then
+  t="$(mktemp)" && jq ".hooks.PreToolUse |= map(if any(.hooks[]?; $ours) then (.hooks |= map(select($ours | not))) | select(.hooks | length > 0) else . end)" "$s" > "$t" && cat "$t" > "$s" && rm -f "$t"
+fi
+```
+
+Verify: `test ! -e "$HOME/.claude/skills/token-reduce" && test ! -e "$HOME/.claude/hooks/token-reduce" && ! command -v token-reduce-paths >/dev/null && echo uninstalled` (prints `uninstalled`).
+
 ## Test
 
 ```bash
