@@ -117,12 +117,12 @@ add_protected_home() {
     add_private_path "$w/.config/crss"
   fi
   # credential stores are never searched as a whole; an installed skill checkout inside one is a repo
-  for c in .ssh .gnupg .aws .docker .kube .password-store .config/gcloud .config/gh; do
+  for c in .ssh .gnupg .aws .docker .kube .password-store .config/gcloud .config/gh .local/bin .bun/bin .foundry/bin; do
     add_private_path "$p/$c"
   done
   for c in .codex .claude .gemini .config; do add_credential_path "$p/$c"; done
   if [[ -n $w ]]; then
-    for c in .ssh .gnupg .aws .docker .kube .password-store .config/gcloud .config/gh; do
+    for c in .ssh .gnupg .aws .docker .kube .password-store .config/gcloud .config/gh .local/bin .bun/bin .foundry/bin; do
       add_private_path "$w/$c"
     done
     for c in .codex .claude .gemini .config; do add_credential_path "$w/$c"; done
