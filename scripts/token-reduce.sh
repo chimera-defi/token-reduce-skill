@@ -73,6 +73,7 @@ norm() {  # lexical cleanup for a path cd could not enter; never touches the dis
 }
 root="$(cd -- "$root" 2>/dev/null && pwd -P)" || { echo 'token-reduce: cannot enter the search root' >&2; exit 2; }
 root="$(canon "$root")"
+case $root in /.git|/.git/*|*/.git|*/.git/*) echo 'token-reduce: not searching inside .git; cd into the worktree' >&2; exit 2 ;; esac
 contains() { [[ $2 == "$1" || $2 == "$1"/* || ( $1 == / && $2 == /* ) ]]; }
 is_under() { [[ $1 == "$2" || $1 == "$2"/* ]]; }
 protect=(); private=(); credential=()
@@ -100,6 +101,7 @@ add_protected_home() {
   # a private folder is refused when it is the search root, not only when the root contains it
   [[ -n $p ]] || return 0
   add_private_path "$p/secrets"
+  add_private_path "$p/agent-memory"
   if [[ -n $w ]]; then
     add_private_path "$w/secrets"
     add_private_path "$w/agent-memory"
@@ -108,18 +110,20 @@ add_protected_home() {
   for c in .ssh .gnupg .aws .docker .kube .password-store .config/gcloud .config/gh; do
     add_private_path "$p/$c"
   done
-  for c in .codex .claude .gemini; do add_credential_path "$p/$c"; done
+  for c in .codex .claude .gemini .config; do add_credential_path "$p/$c"; done
   if [[ -n $w ]]; then
     for c in .ssh .gnupg .aws .docker .kube .password-store .config/gcloud .config/gh; do
       add_private_path "$w/$c"
     done
-    for c in .codex .claude .gemini; do add_credential_path "$w/$c"; done
+    for c in .codex .claude .gemini .config; do add_credential_path "$w/$c"; done
   fi
   for c in "$p"/*[hH][oO][lL][dD][oO][uU][tT]*; do add_private_path "$c"; done
   [[ -n $w ]] || return 0
   for c in "$w"/*[hH][oO][lL][dD][oO][uU][tT]*; do add_private_path "$c"; done
 }
 add_protected_home "${HOME:-}"
+# system credential stores outside any home are refused too
+for c in /etc/ssh /etc/pki /etc/ssl/private /etc/security /etc/ipsec.d; do add_private_path "$c"; done
 # the account's passwd home is protected even when the caller overrides HOME
 passwd_home="$(unset HOME; printf '%s' ~)"
 if [[ $passwd_home != /* ]]; then
