@@ -71,9 +71,17 @@ norm() {  # lexical cleanup for a path cd could not enter; never touches the dis
   done
   if (( ${#out[@]} )); then printf '%s%s' "$pre" "${out[*]}"; else printf '%s' "$pre"; fi
 }
+given="$root"
+[[ $given == /* ]] || given="$PWD/$given"
+given="$(norm "$given")"
 root="$(cd -- "$root" 2>/dev/null && pwd -P)" || { echo 'token-reduce: cannot enter the search root' >&2; exit 2; }
 root="$(canon "$root")"
-case $root in /.git|/.git/*|*/.git|*/.git/*) echo 'token-reduce: not searching inside .git; cd into the worktree' >&2; exit 2 ;; esac
+is_gitdir() { [[ -f $1/HEAD && ( -d $1/objects || -f $1/commondir ) ]]; }
+in_gitdir() { local d="$1"; while :; do is_gitdir "$d" && return 0; [[ $d == / ]] && return 1; d="${d%/*}"; [[ -n $d ]] || d=/; done; }
+in_dotgit() { case $1 in /.git|/.git/*|*/.git|*/.git/*) return 0 ;; esac; return 1; }
+if in_dotgit "$given" || in_dotgit "$root" || in_gitdir "$root"; then
+  echo 'token-reduce: not searching inside .git; cd into the worktree' >&2; exit 2
+fi
 contains() { [[ $2 == "$1" || $2 == "$1"/* || ( $1 == / && $2 == /* ) ]]; }
 is_under() { [[ $1 == "$2" || $1 == "$2"/* ]]; }
 protect=(); private=(); credential=()
@@ -102,9 +110,11 @@ add_protected_home() {
   [[ -n $p ]] || return 0
   add_private_path "$p/secrets"
   add_private_path "$p/agent-memory"
+  add_private_path "$p/.config/crss"
   if [[ -n $w ]]; then
     add_private_path "$w/secrets"
     add_private_path "$w/agent-memory"
+    add_private_path "$w/.config/crss"
   fi
   # credential stores are never searched as a whole; an installed skill checkout inside one is a repo
   for c in .ssh .gnupg .aws .docker .kube .password-store .config/gcloud .config/gh; do
