@@ -256,8 +256,9 @@ def brace_shape(seg):
     if opens:
         return opens, False
     return 0, i < len(seg) and seg[i] == "}"
+ARRAY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\[.*\])?\+?=")  # x=() is an empty array; =() and 9=() define functions
 def function_form(seg, nxt):
-    if len(seg) == 1 and "=" not in seg[0] and function_name(seg[0]) and nxt.startswith("()"):  # x=() is an empty array
+    if len(seg) == 1 and not ARRAY.match(seg[0]) and function_name(seg[0]) and nxt.startswith("()"):
         return "header"
     if len(seg) >= 2 and seg[0] == "function" and function_name(seg[1]):
         if len(seg) >= 3 and seg[2] == "{":
