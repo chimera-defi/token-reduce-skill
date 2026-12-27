@@ -357,11 +357,16 @@ def skip_timeout(seg, i):
         return i + 1
     return None
 def skip_nice(seg, i):
-    i += 1; t = seg[i] if i < len(seg) else ""
-    if t in ("-n", "--adjustment"):
-        return i + 2
-    if re.match(r"^-(?:\d+|n.+)$", t) or t.startswith("--adjustment="):
-        return i + 1
+    i += 1
+    while i < len(seg):
+        t = seg[i]
+        if t == "--":
+            return i + 1
+        if t in ("-n", "--adjustment"):
+            i += 2; continue
+        if re.match(r"^-(?:\d+|n.+)$", t) or t.startswith("--adjustment="):
+            i += 1; continue
+        break
     return i
 def skip_gnu_time(seg, i):
     i += 1; one = ("-f", "-o", "--format", "--output")
