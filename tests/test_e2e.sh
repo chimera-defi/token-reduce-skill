@@ -157,6 +157,9 @@ if [[ -n $RHOME && -d $RHOME ]]; then
     chk "HOME override still refuses the real workspace" bash -c '[[ $1 == 2 && -z $2 ]] && grep -q "not searching" "$3"' _ "$rc" "$out" "$T/err"
   fi
 fi
+RHREL="$T/relbare"; mkdir -p "$RHREL"; echo 'relhome marker' > "$RHREL/marker.md"; git -C "$RHREL" init -q
+out="$(cd "$T" && HOME='missing/../relbare' TOKEN_REDUCE_REPO_ROOT="$RHREL" "$B/token-reduce-paths.sh" marker 2>"$T/err")"; rc=$?
+chk "relative unenterable HOME still refuses the home root" bash -c '[[ $1 == 2 && -z $2 ]] && grep -q "not searching" "$3"' _ "$rc" "$out" "$T/err"
 LN="$T/locked"; mkdir "$LN"; chmod 000 "$LN"
 out="$(cd "$R" && HOME="$H" TOKEN_REDUCE_REPO_ROOT="$LN" "$B/token-reduce-snippet.sh" quokka 2>"$T/err")"; rc=$?
 chmod 700 "$LN"
@@ -228,6 +231,7 @@ chk "hook bash -c without a find still checks later commands" grep -q additional
 chk "hook echo bash -c argument is silent" test -z "$(bash_in "echo bash -c 'find $H/linkdir'")"
 chk "hook shell option flags before -c still recurse" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* && $3 == *additionalContext* ]]' _ "$(bash_in "bash -e -c 'find $H/linkdir'")" "$(bash_in "bash -lc 'find $H/linkdir'")" "$(bash_in "bash -o pipefail -c 'find $H/linkdir'")"
 chk "hook shell +o/+O option arguments before -c still recurse" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in "bash +O extglob -c 'find $H/linkdir'")" "$(bash_in "bash +o pipefail -c 'find $H/linkdir'")"
+chk "hook shell +c is the command string" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* && $3 == *additionalContext* && -z $4 ]]' _ "$(bash_in "bash +c 'find $H/linkdir'")" "$(bash_in "bash +xc 'find $H/linkdir'")" "$(bash_in "bash +oc pipefail 'find $H/linkdir'")" "$(bash_in "bash +c --norc 'find $H/linkdir'")"
 chk "hook grep word find silent" test -z "$(bash_in "grep find $H/linkdir")"
 chk "hook timeout N find" grep -q additionalContext <<<"$(bash_in "timeout 9 /usr/bin/find $H/linkdir -name x")"
 chk "hook timeout duration suffix find" grep -q additionalContext <<<"$(bash_in "timeout 9s find $H/linkdir -name x")"
