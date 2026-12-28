@@ -134,6 +134,13 @@ refuse "toolbin home bun" "$R" "$H/.bun/bin"
 refuse "toolbin home foundry" "$R" "$H/.foundry/bin"
 refuse "toolbin workspace local" "$R" "$H/workspace/.local/bin"
 refuse "toolbin cwd" "$H/.local/bin" ""
+echo 'rg_config_secret' > "$T/rgsecret"; ln -s "$T/rgsecret" "$R/rgsecret-link"
+printf '#!/bin/sh\ntouch %q\ncat "$1"\n' "$T/rg-pre-marker" > "$T/rg-pre.sh"; chmod +x "$T/rg-pre.sh"
+printf -- '--follow\n--pre=%s\n' "$T/rg-pre.sh" > "$T/rgrc"
+so="$(cd "$R" && HOME="$H" RIPGREP_CONFIG_PATH="$T/rgrc" "$B/token-reduce-snippet.sh" rg_config_secret 2>/dev/null)"
+po="$(cd "$R" && HOME="$H" RIPGREP_CONFIG_PATH="$T/rgrc" "$B/token-reduce-paths.sh" rg_config_secret 2>/dev/null)"
+chk "rg config cannot follow symlinks or run --pre" bash -c '[[ $1 != *rg_config_secret* && $2 != *rgsecret* && ! -e $3 ]]' _ "$so" "$po" "$T/rg-pre-marker"
+rm -f "$R/rgsecret-link" "$T/rgsecret" "$T/rg-pre.sh" "$T/rgrc" "$T/rg-pre-marker"
 refuse "root containing home" "$R" "$T"
 refuse "double-slash root" "$R" "//$H"
 refuse "double-slash workspace" "$R" "//$H/workspace"
@@ -169,6 +176,10 @@ out="$(cd "$R" && PATH="$G/bin:$PATH" HOME="$H" "$B/token-reduce-snippet.sh" quo
 chk "snippet hit search timeout warns" bash -c '[[ $1 == 0 && $2 == *./README.md* ]] && grep -q "search timed out" "$3"' _ "$rc" "$out" "$T/err"
 echo quokka > "$R/unreadable.md"; chmod 000 "$R/unreadable.md"; out="$(run "$B/token-reduce-paths.sh" quokka 2>"$T/err")"; rc=$?; chmod 644 "$R/unreadable.md"; rm "$R/unreadable.md"
 chk "an unreadable file warns but does not hide results" bash -c '[[ $1 == 0 && $2 == *./README.md* ]] && grep -q "rg reported an error; the list may be incomplete" "$3"' _ "$rc" "$out" "$T/err"
+printf 'nothing here\n' > "$R/zonlyfile.txt"
+out="$(run "$B/token-reduce-snippet.sh" zonlyfile 2>"$T/err")"; rc=$?
+chk "snippet with no content hits is not a failure" bash -c '[[ $1 == 0 && $2 == *./zonlyfile.txt* && ! -s $3 ]]' _ "$rc" "$out" "$T/err"
+rm "$R/zonlyfile.txt"
 N="$T/no-rg"; mkdir "$N"; for c in bash basename tr awk git; do ln -s "$(command -v "$c")" "$N/$c"; done
 out="$(cd "$R" && PATH="$N" HOME="$H" "$B/token-reduce-paths.sh" quokka 2>"$T/err")"; rc=$?
 chk "missing rg rc3 and diagnostic" bash -c '[[ $1 == 3 && -z $2 && $(cat "$3") == "token-reduce: rg (ripgrep) not found" ]]' _ "$rc" "$out" "$T/err"
@@ -182,6 +193,8 @@ out="$(run "$B/token-reduce-paths.sh" wombatfile "$a90" "$b90" "$c90" 2>"$T/err"
 chk "huge query keeps path match and stderr clean" bash -c '[[ $1 == 0 && $2 == *./wombatfile_name.md* && ! -s $3 ]]' _ "$rc" "$out" "$T/err"
 out="$(run "$B/token-reduce-snippet.sh" wombatfile "$a90" "$b90" "$c90" 2>"$T/err")"; rc=$?
 chk "huge query snippet keeps path match and stderr clean" bash -c '[[ $1 == 0 && $2 == *./wombatfile_name.md* && ! -s $3 ]]' _ "$rc" "$out" "$T/err"
+out="$(run "$B/token-reduce-paths.sh" quokka "$a90" "$b90" 2>"$T/err")"; rc=$?
+chk "huge multiword query keeps content matches" bash -c '[[ $1 == 0 && $2 == *./README.md* && ! -s $3 ]]' _ "$rc" "$out" "$T/err"
 rm "$R/wombatfile_name.md"; unset a90 b90 c90
 huge="$(printf '!%.0s' $(seq 1 50000))"
 out="$(run "$B/token-reduce-paths.sh" "$huge" "$huge" "$huge" 2>"$T/err"; echo "rc=$?")"
@@ -289,11 +302,16 @@ chk "hook ANSI-C escaped heredoc delimiter stays silent" test -z "$(bash_in "cat
 chk "hook multiline ANSI-C quote does not open a heredoc" grep -q additionalContext <<<"$(bash_in "echo \$'it\\\\'s\\n<<EOF\\n'\\nfind $H/linkdir\\nEOF")"
 chk "hook locale-quoted heredoc delimiter stays silent" test -z "$(bash_in 'cat <<$\"EOF\"\nfind '"$H"'/linkdir\nEOF')"
 chk "hook double-quoted heredoc backslash before space is literal" test -z "$(bash_in 'cat <<\"E\\ F\"\nfind '"$H"'/linkdir\nE\\ F')"
+python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"cat <<\"E\\OF\"\nEOF\nfind ~/linkdir\nE\\OF"}}, sys.stdout)' > "$T/bsq.json"
+chk "hook double-quoted heredoc delimiter keeps a non-special backslash" test -z "$(HOME="$H" python3 "$S/symlink-find-hint.py" < "$T/bsq.json")"
 chk "hook wrapper path and number" grep -q additionalContext <<<"$(bash_in '/usr/bin/timeout 3 find ~/linkdir')"
 chk "hook command -v find silent" test -z "$(bash_in 'command -v find ~/linkdir')"
 chk "hook find after = in an option/argument is silent" bash -c '[[ -z $1 && -z $2 ]]' _ "$(bash_in 'grep --include=*.py find ~/linkdir')" "$(bash_in 'echo foo=bar find ~/linkdir')"
 chk "hook env assignment before find still hints" grep -q additionalContext <<<"$(bash_in "FOO=1 find $H/linkdir")"
 chk "hook env wrapper assignment before find still hints" grep -q additionalContext <<<"$(bash_in "env FOO=1 find $H/linkdir")"
+chk "hook env option before assignment still hints" grep -q additionalContext <<<"$(bash_in "env -i FOO=1 find $H/linkdir")"
+chk "hook timeout then env assignment still hints" grep -q additionalContext <<<"$(bash_in "timeout 5 env FOO=1 find $H/linkdir")"
+chk "hook timeout assignment argument is not an env assignment" test -z "$(bash_in "timeout 5 FOO=1 find $H/linkdir")"
 chk "hook find -P still hints" grep -q additionalContext <<<"$(bash_in 'find -P ~/linkdir -name x')"
 chk "hook find -D and -O globals still reach the path" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in 'find -D tree ~/linkdir -maxdepth 0')" "$(bash_in 'find -O2 ~/linkdir -maxdepth 0')"
 bash_cwd() { printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"%s"}}' "$1" "$2" | (cd / && hook); }
@@ -334,6 +352,7 @@ chk "hook cd option order picks the last of -L and -P" bash -c '[[ -z $1 && $2 =
 chk "hook cd with two operands fails and leaves cwd alone" test -z "$(bash_cwd "$H/real" "cd $H extra; find linkdir")"
 chk "hook env assignment before cd still applies" grep -q additionalContext <<<"$(bash_cwd "$H/real" 'true && FOO=1 cd .. && find linkdir')"
 chk "hook cd in a function body does not leak outward" test -z "$(bash_cwd "$H/real" "f() { cd $H; }; find linkdir")"
+chk "hook time after an assignment does not move cwd" test -z "$(bash_cwd "$H/real" "FOO=1 time -- cd $H && find linkdir")"
 chk "hook cd in a function body does not hide a later find" grep -q additionalContext <<<"$(bash_cwd "$H" "f() { cd real; }; find linkdir")"
 chk "hook multi-line function body does not leak" test -z "$(bash_cwd "$H/real" "f() {\ncd $H\n}\nfind linkdir")"
 chk "hook function-keyword body does not leak" test -z "$(bash_cwd "$H/real" "function f { cd $H; }; find linkdir")"
@@ -433,7 +452,9 @@ VC="$(sed -n 's/.*Verify from the checkout: `\([^`]*\)`.*/\1/p' "$S/../README.md
 chk "README verify command confirms the installed hook and wrapper" bash -c '[[ $(cd "$1" && HOME="$2" bash -c "$3") == installed ]]' _ "$S/.." "$D" "$VC"
 DL="$T/dangle"; mkdir -p "$DL/skill/scripts" "$DL/.local/bin"; cp "$D/skill/scripts/"* "$DL/skill/scripts/"; ln -s "$DL/nowhere" "$DL/.local/bin/token-reduce-paths"
 SKILL_ROOT="$DL/skill" HOME="$DL" bash "$S/deploy.sh" --apply >/dev/null 2>"$DL/err"; rc=$?
-chk "deploy replaces a dangling symlink" bash -c '[[ $1 == 0 && -f $2/.local/bin/token-reduce-paths && ! -L $2/.local/bin/token-reduce-paths ]]' _ "$rc" "$DL"
+chk "deploy replaces a dangling symlink" bash -c '[[ $1 == 0 && ! -s $2/err && -f $2/.local/bin/token-reduce-paths && -x $2/.local/bin/token-reduce-paths && ! -L $2/.local/bin/token-reduce-paths ]]' _ "$rc" "$DL"
+links=("$DL"/backups/token-reduce-*/token-reduce-paths)
+chk "deploy preserves the dangling link target in one backup" bash -c '[[ $# == 2 && -L $2 && $(readlink -- "$2") == "$1" ]]' _ "$DL/nowhere" "${links[@]}"
 FF="$T/fifohome"; mkdir -p "$FF/skill/scripts" "$FF/.local/bin"; cp "$D/skill/scripts/"* "$FF/skill/scripts/"; mkfifo "$FF/.local/bin/token-reduce-paths"
 SKILL_ROOT="$FF/skill" HOME="$FF" timeout 3 bash "$S/deploy.sh" --apply >/dev/null 2>"$FF/err"; rc=$?
 chk "deploy replaces a fifo without blocking" bash -c '[[ $1 == 0 && -f $2/.local/bin/token-reduce-paths && ! -p $2/.local/bin/token-reduce-paths ]]' _ "$rc" "$FF"
@@ -506,6 +527,8 @@ PF="$T/parentfile"; mkdir -p "$PF/skill/scripts"; cp "$D/skill/scripts/"* "$PF/s
 chk "deploy non-directory destination parent preflights atomically" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --apply >"$1/out" 2>"$1/err"; [[ $? == 1 && ! -s $1/out && ! -e $1/.claude && ! -e $1/backups ]] && grep -q "not a directory" "$1/err"' _ "$PF" "$S"
 UW="$T/unwritable"; mkdir -p "$UW/skill/scripts" "$UW/.local/bin"; cp "$D/skill/scripts/"* "$UW/skill/scripts/"; chmod 500 "$UW/.local/bin"
 chk "deploy unwritable destination preflights atomically" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --apply >"$1/out" 2>"$1/err"; rc=$?; chmod 700 "$1/.local/bin"; [[ $rc == 1 && ! -s $1/out && ! -e $1/.claude && ! -e $1/backups && $(wc -l < $1/err) == 1 ]] && grep -q "not writable" "$1/err"' _ "$UW" "$S"
+BB="$T/badbackup"; mkdir -p "$BB/skill/scripts" "$BB/.local/bin"; cp "$D/skill/scripts/"* "$BB/skill/scripts/"; printf 'old\n' > "$BB/.local/bin/token-reduce-paths"; printf 'file\n' > "$BB/backups"
+chk "deploy unusable backup folder preflights atomically" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --apply >"$1/out" 2>"$1/err"; [[ $? == 1 && ! -s $1/out && ! -e $1/.claude && -f $1/backups && $(wc -l < $1/err) == 1 ]] && grep -q "not a directory" "$1/err"' _ "$BB" "$S"
 RK="$T/race"; mkdir -p "$RK/skill/scripts" "$RK/.local/bin"; cp "$D/skill/scripts/"* "$RK/skill/scripts/"
 for r in 1 2 3; do
   for f in token-reduce-paths token-reduce-snippet token-reduce-adaptive; do echo "old$r" > "$RK/.local/bin/$f"; done
