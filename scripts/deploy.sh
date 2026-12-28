@@ -37,15 +37,20 @@ for n in manage settings setup structural telemetry-sync updates; do
   srcs+=("$tmp/w-$n"); dsts+=("$HOME/.local/bin/token-reduce-$n")
 done
 check_parents() {
-  local p q; p="$(dirname -- "$1")"
+  local p q found=""; p="$(dirname -- "$1")"
   while [[ -n $p && $p != / && $p != . ]]; do
     if [[ ( -e $p || -L $p ) && ! -d $p ]]; then
       echo "deploy: destination parent is not a directory: $p" >&2; exit 1
     fi
+    if [[ -d $p ]]; then found="$p"; break; fi
     q="$(dirname -- "$p")"
     [[ $q != "$p" ]] || break
     p="$q"
   done
+  [[ -n $found ]] || found="$p"
+  if [[ $mode == --apply && ( ! -w $found || ! -x $found ) ]]; then
+    echo "deploy: destination folder is not writable: $found" >&2; exit 1
+  fi
 }
 for dst in "${dsts[@]}"; do
   [[ ! -d $dst ]] || { echo "deploy: destination is a directory: $dst" >&2; exit 1; }
