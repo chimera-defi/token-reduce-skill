@@ -246,6 +246,7 @@ chk "hook wrapper -H/-L before find still hint" bash -c '[[ $1 == *additionalCon
 chk "hook sudo attached value with e letter reaches find" grep -q additionalContext <<<"$(bash_in "sudo -gdev find $H/linkdir -name x")"
 chk "hook sudo -Ve still silent (version mode)" test -z "$(bash_in "sudo -Ve find $H/linkdir")"
 chk "hook builtin cd then relative find hints" grep -q additionalContext <<<"$(bash_in "builtin cd $H && find linkdir -name x")"
+chk "hook builtin -- cd then relative find hints" grep -q additionalContext <<<"$(bash_in "builtin -- cd $H && find linkdir -name x")"
 chk "hook command cd then relative find hints" grep -q additionalContext <<<"$(bash_in "command cd $H && find linkdir -name x")"
 chk "hook time cd then relative find hints" grep -q additionalContext <<<"$(bash_in "time cd $H && find linkdir -name x")"
 chk "hook builtin cd into real dir stays silent" test -z "$(bash_in "builtin cd $H/real && find linkdir -name x")"

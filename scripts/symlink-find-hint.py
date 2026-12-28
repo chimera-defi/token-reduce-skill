@@ -594,7 +594,10 @@ def check(cmd, cwd=""):
             if REDIR.match(seg[m]):
                 m += 2 if REDIR_WORD.fullmatch(seg[m]) else 1; external = True
             elif seg[m] == "builtin":
-                m += 1; external = True
+                m += 1
+                if m < len(seg) and seg[m] == "--":
+                    m += 1
+                external = True
             elif seg[m] == "command":
                 m = skip_command_wrapper(seg, m); external = True
                 if m is None:
