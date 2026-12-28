@@ -467,7 +467,7 @@ def shell_c_command(seg, i):
             flags = t[1:]
             if t[0] == "-" and "c" in flags:
                 has_c = True
-            if t[0] == "-" and ("o" in flags or "O" in flags):
+            if "o" in flags or "O" in flags:
                 j += 2
             else:
                 j += 1
