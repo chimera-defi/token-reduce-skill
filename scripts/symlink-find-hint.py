@@ -587,6 +587,9 @@ def check(cmd, cwd=""):
                 break
             else:
                 m = skip_time(seg, m)
+                if not external:
+                    while m < len(seg) and assignment(seg[m]):
+                        m += 1; external = True
             if m is None:
                 break
         if m is not None and seg[m:m + 1] == ["cd"]:
