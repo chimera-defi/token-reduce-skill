@@ -283,6 +283,13 @@ def strip_leading_redirs(seg):
             i += 2 if REDIR_WORD.fullmatch(t) else 1; continue
         break
     return kept + seg[i:]
+def leading_redir(seg):
+    i = 0
+    while i < len(seg):
+        if assignment(seg[i]):
+            i += 1; continue
+        return REDIR.match(seg[i]) is not None
+    return False
 def skip_command_wrapper(seg, i):
     i += 1
     while i < len(seg) and seg[i].startswith("-") and seg[i] != "-":
@@ -538,6 +545,7 @@ def check(cmd, cwd=""):
     stack, sep = [], ""
     fn, fn_pending = None, False
     for seg, nxt in segments(cmd):
+        lead_redir = leading_redir(seg)
         seg = strip_leading_redirs(seg); raw = seg
         for ch in sep:
             if ch == "(":
@@ -573,24 +581,32 @@ def check(cmd, cwd=""):
             continue
         while seg and seg[0] in CONTROL:
             seg = seg[1:]
+        lead_redir = lead_redir or leading_redir(seg)
         seg = strip_leading_redirs(seg)
         k = 0
         while k < len(seg) and assignment(seg[k]):
             k += 1
-        m = k; external = k > 0
-        while m < len(seg) and seg[m] in ("builtin", "command", "time"):
-            if seg[m] == "builtin":
+        m = k; external = k > 0 or lead_redir
+        while m < len(seg):
+            if REDIR.match(seg[m]):
+                m += 2 if REDIR_WORD.fullmatch(seg[m]) else 1; external = True
+            elif seg[m] == "builtin":
                 m += 1; external = True
             elif seg[m] == "command":
                 m = skip_command_wrapper(seg, m); external = True
-            elif external:
-                break
-            else:
+                if m is None:
+                    break
+            elif seg[m] == "time" and not external:
                 m = skip_time(seg, m)
-                if not external:
-                    while m < len(seg) and assignment(seg[m]):
-                        m += 1; external = True
-            if m is None:
+                if m is None:
+                    break
+                while m < len(seg) and (assignment(seg[m]) or REDIR.match(seg[m])):
+                    if assignment(seg[m]):
+                        m += 1
+                    else:
+                        m += 2 if REDIR_WORD.fullmatch(seg[m]) else 1
+                    external = True
+            else:
                 break
         if m is not None and seg[m:m + 1] == ["cd"]:
             cwd = cd_cwd(seg[m:], cwd, lone); continue
