@@ -18,7 +18,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 backup_file() {  # src dst target: returns 2 if dst was replaced with src meanwhile
   local tries=0
   while ! cp -a -- "$2" "$3" 2>/dev/null; do
-    if [[ -f $2 && -x $2 ]] && cmp -s -- "$1" "$2"; then return 2; fi
+    if [[ -f $2 && ! -L $2 && -x $2 ]] && cmp -s -- "$1" "$2"; then return 2; fi
     tries=$((tries + 1)); [[ $tries -lt 5 ]] || return 1
     rm -f -- "$3" 2>/dev/null || true
     sleep 0.05 2>/dev/null || true
@@ -58,7 +58,7 @@ for i in "${!srcs[@]}"; do
     if [[ $mode == --dry-run ]]; then echo "== $dst (not executable)"; continue; fi
   fi
   if [[ $mode == --dry-run ]]; then
-    echo "== $dst"; diff -u -- "$([[ -f $dst ]] && echo "$dst" || echo /dev/null)" "$src" || true; continue
+    echo "== $dst"; diff -u -- "$([[ -f $dst && ! -L $dst ]] && echo "$dst" || echo /dev/null)" "$src" || true; continue
   fi
   if [[ -e $dst || -L $dst ]]; then
     if [[ -z $bak ]]; then

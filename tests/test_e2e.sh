@@ -446,6 +446,11 @@ SKILL_ROOT="$SL/skill" HOME="$SL" bash "$S/deploy.sh" --apply >/dev/null
 mv "$SL/.local/bin/token-reduce-paths" "$SL/wrapper-target"; ln -s "$SL/wrapper-target" "$SL/.local/bin/token-reduce-paths"
 SKILL_ROOT="$SL/skill" HOME="$SL" bash "$S/deploy.sh" --apply >/dev/null
 chk "deploy replaces an identical symlinked wrapper" bash -c '[[ -f $1/.local/bin/token-reduce-paths && ! -L $1/.local/bin/token-reduce-paths ]]' _ "$SL"
+LK="$T/leakhome"; mkdir -p "$LK/skill/scripts" "$LK/.local/bin" "$LK/.config/crss"; cp "$D/skill/scripts/"* "$LK/skill/scripts/"
+echo 'TOP_SECRET_ROUTING_12345' > "$LK/.config/crss/routing.json"
+ln -s "$LK/.config/crss/routing.json" "$LK/.local/bin/token-reduce-paths"
+SKILL_ROOT="$LK/skill" HOME="$LK" bash "$S/deploy.sh" --dry-run >"$T/lk.out" 2>"$T/lk.err"; rc=$?
+chk "deploy dry-run does not read a symlinked destination" bash -c '[[ $1 == 0 && ! -s $2 && $(grep -c TOP_SECRET "$3") == 0 && $(grep -cxF "== $4/.local/bin/token-reduce-paths" "$3") == 1 ]]' _ "$rc" "$T/lk.err" "$T/lk.out" "$LK"
 python3 -c 'open("'"$R"'/late.dat","wb").write(b"quokka\n"+b"x\n"*40000+b"\0")'
 out="$(run "$B/token-reduce-snippet.sh" quokka 2>/dev/null)"
 chk "snippet: a binary-file warning is not listed as a path" bash -c 'l="${1%%$'"'"'\n\n'"'"'*}"; [[ $l == *./late.dat* && $l != *WARNING* ]]' _ "$out"; rm -f "$R/late.dat"
