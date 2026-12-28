@@ -526,6 +526,8 @@ PF="$T/parentfile"; mkdir -p "$PF/skill/scripts"; cp "$D/skill/scripts/"* "$PF/s
 chk "deploy non-directory destination parent preflights atomically" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --apply >"$1/out" 2>"$1/err"; [[ $? == 1 && ! -s $1/out && ! -e $1/.claude && ! -e $1/backups ]] && grep -q "not a directory" "$1/err"' _ "$PF" "$S"
 UW="$T/unwritable"; mkdir -p "$UW/skill/scripts" "$UW/.local/bin"; cp "$D/skill/scripts/"* "$UW/skill/scripts/"; chmod 500 "$UW/.local/bin"
 chk "deploy unwritable destination preflights atomically" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --apply >"$1/out" 2>"$1/err"; rc=$?; chmod 700 "$1/.local/bin"; [[ $rc == 1 && ! -s $1/out && ! -e $1/.claude && ! -e $1/backups && $(wc -l < $1/err) == 1 ]] && grep -q "not writable" "$1/err"' _ "$UW" "$S"
+BB="$T/badbackup"; mkdir -p "$BB/skill/scripts" "$BB/.local/bin"; cp "$D/skill/scripts/"* "$BB/skill/scripts/"; printf 'old\n' > "$BB/.local/bin/token-reduce-paths"; printf 'file\n' > "$BB/backups"
+chk "deploy unusable backup folder preflights atomically" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --apply >"$1/out" 2>"$1/err"; [[ $? == 1 && ! -s $1/out && ! -e $1/.claude && -f $1/backups && $(wc -l < $1/err) == 1 ]] && grep -q "not a directory" "$1/err"' _ "$BB" "$S"
 RK="$T/race"; mkdir -p "$RK/skill/scripts" "$RK/.local/bin"; cp "$D/skill/scripts/"* "$RK/skill/scripts/"
 for r in 1 2 3; do
   for f in token-reduce-paths token-reduce-snippet token-reduce-adaptive; do echo "old$r" > "$RK/.local/bin/$f"; done

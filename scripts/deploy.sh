@@ -56,6 +56,9 @@ for dst in "${dsts[@]}"; do
   [[ ! -d $dst ]] || { echo "deploy: destination is a directory: $dst" >&2; exit 1; }
   check_parents "$dst"
 done
+if [[ $mode == --apply ]]; then
+  check_parents "$HOME/backups/.token-reduce-preflight"
+fi
 for i in "${!srcs[@]}"; do
   src="${srcs[$i]}"; dst="${dsts[$i]}"
   if [[ -f $dst && ! -L $dst ]] && cmp -s -- "$src" "$dst"; then
