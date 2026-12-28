@@ -458,7 +458,7 @@ def command_start(seg):
     return None
 SHELLS = ("bash", "sh", "zsh")
 def shell_c_command(seg, i):
-    has_c, j = False, i + 1
+    has_c, j, short = False, i + 1, False
     while j < len(seg):
         t = seg[j]
         if t == "--":
@@ -466,13 +466,16 @@ def shell_c_command(seg, i):
         if t in ("-", "+"):
             break
         if t.startswith("--"):
-            if t in ("--help", "--version", "--dump-po-strings", "--dump-strings"):
+            # long options are only legal before the first -/+ cluster; after that
+            # bash reports "--: invalid option" and never runs the command string
+            if short or t in ("--help", "--version", "--dump-po-strings", "--dump-strings"):
                 return None
             j += 2 if t.split("=", 1)[0] in ("--rcfile", "--init-file") and "=" not in t else 1
             continue
         if t.startswith(("-", "+")):
+            short = True
             flags = t[1:]
-            if t[0] == "-" and "c" in flags:
+            if "c" in flags:  # +c and -c both read the command string (bash and dash)
                 has_c = True
             if "o" in flags or "O" in flags:
                 j += 2
