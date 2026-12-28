@@ -69,6 +69,12 @@ norm() {  # lexical cleanup for a path cd could not enter; never touches the dis
   done
   if (( ${#out[@]} )); then printf '%s%s' "$pre" "${out[*]}"; else printf '%s' "$pre"; fi
 }
+start_dir="$(pwd -P 2>/dev/null)" || start_dir="${PWD:-/}"
+abs_norm() {  # lexical cleanup of a path relative to the starting folder
+  local p="$1"
+  [[ $p == /* ]] || p="$start_dir/$p"
+  norm "$p"
+}
 given="$root"
 [[ $given == /* ]] || given="$PWD/$given"
 given="$(norm "$given")"
@@ -84,21 +90,21 @@ contains() { [[ $2 == "$1" || $2 == "$1"/* || ( $1 == / && $2 == /* ) ]]; }
 is_under() { [[ $1 == "$2" || $1 == "$2"/* ]]; }
 protect=(); private=(); credential=()
 add_private_path() {  # a folder or file the search root must not be inside of
-  local c="$1"
+  local c="$1" src="$1"
   [[ -n $c && ( -e $c || -L $c ) ]] || return 0
-  c="$(cd -- "$c" 2>/dev/null && pwd -P)" || c="$(norm "$c")"
+  c="$(cd -- "$src" 2>/dev/null && pwd -P)" || c="$(abs_norm "$src")"
   [[ -n $c ]] && private+=("$(canon "$c")")
 }
 add_credential_path() {  # like add_private_path, but a git repo inside it stays searchable
-  local c="$1"
+  local c="$1" src="$1"
   [[ -n $c && ( -e $c || -L $c ) ]] || return 0
-  c="$(cd -- "$c" 2>/dev/null && pwd -P)" || c="$(norm "$c")"
+  c="$(cd -- "$src" 2>/dev/null && pwd -P)" || c="$(abs_norm "$src")"
   [[ -n $c ]] && credential+=("$(canon "$c")")
 }
 add_protected_home() {
   local h="$1" p w c
   [[ -n $h ]] || return 0
-  p="$(cd -- "$h" 2>/dev/null && pwd -P)" || p="$(norm "$h")"
+  p="$(cd -- "$h" 2>/dev/null && pwd -P)" || p="$(abs_norm "$h")"
   p="$(canon "$p")"
   [[ -n $p ]] && protect+=("$p")
   w=""
@@ -153,7 +159,7 @@ holdout_chain() {
 }
 for h in "${HOME:-}" "$passwd_home"; do
   [[ -n $h ]] || continue
-  b="$(cd -- "$h" 2>/dev/null && pwd -P)" || b="$(norm "$h")"
+  b="$(cd -- "$h" 2>/dev/null && pwd -P)" || b="$(abs_norm "$h")"
   [[ -n $b ]] || continue
   holdout_chain "$b" && { refused=1; break; }
   bw="$(cd -- "$b/workspace" 2>/dev/null && pwd -P)" || bw=""
@@ -182,7 +188,7 @@ hf=(--hidden -g '!**/.git' -g '!**/.git/**')
 inhome=0
 for h in "${HOME:-}" "$passwd_home"; do
   [[ -n $h ]] || continue
-  b="$(cd -- "$h" 2>/dev/null && pwd -P)" || b="$(norm "$h")"
+  b="$(cd -- "$h" 2>/dev/null && pwd -P)" || b="$(abs_norm "$h")"
   [[ -n $b ]] || continue
   [[ $root == "$b" || $root == "$b"/* ]] && inhome=1
   bw="$(cd -- "$b/workspace" 2>/dev/null && pwd -P)" || bw=""
