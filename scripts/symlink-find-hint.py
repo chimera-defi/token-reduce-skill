@@ -432,11 +432,11 @@ def skip_xargs(seg, i):
     return i
 SKIP = {"command": skip_command_wrapper, "env": skip_env, "sudo": skip_sudo,
         "timeout": skip_timeout, "nice": skip_nice, "time": skip_time, "xargs": skip_xargs}
-def command_start(seg):
+def command_start(seg, lead_redir):
     i = 0
     while i < len(seg) and assignment(seg[i]):
         i += 1
-    external = i > 0  # after VAR=VAL, bash runs time as a program, not as its keyword
+    external = i > 0 or lead_redir  # assignments and redirects make time external
     while i < len(seg):
         if REDIR.match(seg[i]):
             i += 2 if REDIR_WORD.fullmatch(seg[i]) else 1; continue
@@ -594,7 +594,10 @@ def check(cmd, cwd=""):
             if REDIR.match(seg[m]):
                 m += 2 if REDIR_WORD.fullmatch(seg[m]) else 1; external = True
             elif seg[m] == "builtin":
-                m += 1; external = True
+                m += 1
+                if m < len(seg) and seg[m] == "--":
+                    m += 1
+                external = True
             elif seg[m] == "command":
                 m = skip_command_wrapper(seg, m); external = True
                 if m is None:
@@ -613,7 +616,7 @@ def check(cmd, cwd=""):
                 break
         if m is not None and seg[m:m + 1] == ["cd"]:
             cwd = cd_cwd(seg[m:], cwd, lone); continue
-        i = command_start(seg)
+        i = command_start(seg, lead_redir)
         if i is not None and os.path.basename(seg[i]) in SHELLS:
             script = shell_c_command(seg, i)
             if script is not None:
