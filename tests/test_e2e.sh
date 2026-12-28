@@ -352,6 +352,7 @@ chk "hook cd option order picks the last of -L and -P" bash -c '[[ -z $1 && $2 =
 chk "hook cd with two operands fails and leaves cwd alone" test -z "$(bash_cwd "$H/real" "cd $H extra; find linkdir")"
 chk "hook env assignment before cd still applies" grep -q additionalContext <<<"$(bash_cwd "$H/real" 'true && FOO=1 cd .. && find linkdir')"
 chk "hook cd in a function body does not leak outward" test -z "$(bash_cwd "$H/real" "f() { cd $H; }; find linkdir")"
+chk "hook time after an assignment does not move cwd" test -z "$(bash_cwd "$H/real" "FOO=1 time -- cd $H && find linkdir")"
 chk "hook cd in a function body does not hide a later find" grep -q additionalContext <<<"$(bash_cwd "$H" "f() { cd real; }; find linkdir")"
 chk "hook multi-line function body does not leak" test -z "$(bash_cwd "$H/real" "f() {\ncd $H\n}\nfind linkdir")"
 chk "hook function-keyword body does not leak" test -z "$(bash_cwd "$H/real" "function f { cd $H; }; find linkdir")"

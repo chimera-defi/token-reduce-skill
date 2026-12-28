@@ -577,7 +577,7 @@ def check(cmd, cwd=""):
         k = 0
         while k < len(seg) and assignment(seg[k]):
             k += 1
-        m = k; external = False
+        m = k; external = k > 0
         while m < len(seg) and seg[m] in ("builtin", "command", "time"):
             if seg[m] == "builtin":
                 m += 1; external = True
