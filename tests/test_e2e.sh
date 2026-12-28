@@ -214,6 +214,7 @@ chk "hook bash -c nested" grep -q additionalContext <<<"$(bash_in "bash -c 'ls \
 chk "hook bash -c without a find still checks later commands" grep -q additionalContext <<<"$(bash_in "bash -c 'echo hi'; find $H/linkdir")"
 chk "hook echo bash -c argument is silent" test -z "$(bash_in "echo bash -c 'find $H/linkdir'")"
 chk "hook shell option flags before -c still recurse" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* && $3 == *additionalContext* ]]' _ "$(bash_in "bash -e -c 'find $H/linkdir'")" "$(bash_in "bash -lc 'find $H/linkdir'")" "$(bash_in "bash -o pipefail -c 'find $H/linkdir'")"
+chk "hook shell +o/+O option arguments before -c still recurse" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* ]]' _ "$(bash_in "bash +O extglob -c 'find $H/linkdir'")" "$(bash_in "bash +o pipefail -c 'find $H/linkdir'")"
 chk "hook grep word find silent" test -z "$(bash_in "grep find $H/linkdir")"
 chk "hook timeout N find" grep -q additionalContext <<<"$(bash_in "timeout 9 /usr/bin/find $H/linkdir -name x")"
 chk "hook timeout duration suffix find" grep -q additionalContext <<<"$(bash_in "timeout 9s find $H/linkdir -name x")"
@@ -445,6 +446,11 @@ SKILL_ROOT="$SL/skill" HOME="$SL" bash "$S/deploy.sh" --apply >/dev/null
 mv "$SL/.local/bin/token-reduce-paths" "$SL/wrapper-target"; ln -s "$SL/wrapper-target" "$SL/.local/bin/token-reduce-paths"
 SKILL_ROOT="$SL/skill" HOME="$SL" bash "$S/deploy.sh" --apply >/dev/null
 chk "deploy replaces an identical symlinked wrapper" bash -c '[[ -f $1/.local/bin/token-reduce-paths && ! -L $1/.local/bin/token-reduce-paths ]]' _ "$SL"
+LK="$T/leakhome"; mkdir -p "$LK/skill/scripts" "$LK/.local/bin" "$LK/.config/crss"; cp "$D/skill/scripts/"* "$LK/skill/scripts/"
+echo 'TOP_SECRET_ROUTING_12345' > "$LK/.config/crss/routing.json"
+ln -s "$LK/.config/crss/routing.json" "$LK/.local/bin/token-reduce-paths"
+SKILL_ROOT="$LK/skill" HOME="$LK" bash "$S/deploy.sh" --dry-run >"$T/lk.out" 2>"$T/lk.err"; rc=$?
+chk "deploy dry-run does not read a symlinked destination" bash -c '[[ $1 == 0 && ! -s $2 && $(grep -c TOP_SECRET "$3") == 0 && $(grep -cxF "== $4/.local/bin/token-reduce-paths" "$3") == 1 ]]' _ "$rc" "$T/lk.err" "$T/lk.out" "$LK"
 python3 -c 'open("'"$R"'/late.dat","wb").write(b"quokka\n"+b"x\n"*40000+b"\0")'
 out="$(run "$B/token-reduce-snippet.sh" quokka 2>/dev/null)"
 chk "snippet: a binary-file warning is not listed as a path" bash -c 'l="${1%%$'"'"'\n\n'"'"'*}"; [[ $l == *./late.dat* && $l != *WARNING* ]]' _ "$out"; rm -f "$R/late.dat"
@@ -498,6 +504,8 @@ out="$(SKILL_ROOT="$LK" HOME="$T/lkh" bash "$S/deploy.sh" --dry-run 2>"$T/err")"
 chk "deploy cannot-enter diagnostic keeps the skill path" bash -c '[[ $1 == 1 && -z $2 && $(cat "$3") == "deploy: cannot enter skill folder: $4" ]]' _ "$rc" "$out" "$T/err" "$LK"
 PF="$T/parentfile"; mkdir -p "$PF/skill/scripts"; cp "$D/skill/scripts/"* "$PF/skill/scripts/"; printf 'file\n' > "$PF/.local"
 chk "deploy non-directory destination parent preflights atomically" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --apply >"$1/out" 2>"$1/err"; [[ $? == 1 && ! -s $1/out && ! -e $1/.claude && ! -e $1/backups ]] && grep -q "not a directory" "$1/err"' _ "$PF" "$S"
+UW="$T/unwritable"; mkdir -p "$UW/skill/scripts" "$UW/.local/bin"; cp "$D/skill/scripts/"* "$UW/skill/scripts/"; chmod 500 "$UW/.local/bin"
+chk "deploy unwritable destination preflights atomically" bash -c 'SKILL_ROOT="$1/skill" HOME="$1" bash "$2/deploy.sh" --apply >"$1/out" 2>"$1/err"; rc=$?; chmod 700 "$1/.local/bin"; [[ $rc == 1 && ! -s $1/out && ! -e $1/.claude && ! -e $1/backups && $(wc -l < $1/err) == 1 ]] && grep -q "not writable" "$1/err"' _ "$UW" "$S"
 RK="$T/race"; mkdir -p "$RK/skill/scripts" "$RK/.local/bin"; cp "$D/skill/scripts/"* "$RK/skill/scripts/"
 for r in 1 2 3; do
   for f in token-reduce-paths token-reduce-snippet token-reduce-adaptive; do echo "old$r" > "$RK/.local/bin/$f"; done
