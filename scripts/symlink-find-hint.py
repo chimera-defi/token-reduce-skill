@@ -469,19 +469,22 @@ def command_start(seg, lead_redir):
             while i < len(seg) and assignment(seg[i]):
                 i += 1; external = True
     return None
-SHELLS = ("bash", "sh", "zsh")
+SHELLS = ("bash", "sh", "zsh", "dash")
 def shell_c_command(seg, i):
     has_c, j, short = False, i + 1, False
+    dash = os.path.basename(seg[i]) == "dash"
     while j < len(seg):
         t = seg[j]
         if t == "--":
+            if dash:
+                return None
             j += 1; break
         if t in ("-", "+"):
             break
         if t.startswith("--"):
             # long options are only legal before the first -/+ cluster; after that
             # bash reports "--: invalid option" and never runs the command string
-            if short or t in ("--help", "--version", "--dump-po-strings", "--dump-strings"):
+            if dash or short or t in ("--help", "--version", "--dump-po-strings", "--dump-strings"):
                 return None
             j += 2 if t.split("=", 1)[0] in ("--rcfile", "--init-file") and "=" not in t else 1
             continue
