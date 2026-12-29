@@ -83,7 +83,8 @@ def heredoc_word(line, j):  # delimiter word after shell quote removal
 ANSI = "\x00"
 def heredoc_openers(line, state):
     spans, i, n = [], 0, len(line)
-    quote, frames, comment = state
+    quote, frames, _ = state
+    comment = False
     while i < n:
         c = line[i]
         if quote == ANSI:
