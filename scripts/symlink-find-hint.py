@@ -83,7 +83,8 @@ def heredoc_word(line, j):  # delimiter word after shell quote removal
 ANSI = "\x00"
 def heredoc_openers(line, state):
     spans, i, n = [], 0, len(line)
-    quote, frames = state
+    quote, frames, _ = state
+    comment = False
     while i < n:
         c = line[i]
         if quote == ANSI:
@@ -107,6 +108,7 @@ def heredoc_openers(line, state):
             if c in "'\"":
                 quote = c; i += 1; continue
             if c == "#" and (i == 0 or line[i - 1] in " \t\n;&|()"):
+                comment = True
                 break
         astart = None
         if line.startswith("$((", i):
@@ -140,10 +142,11 @@ def heredoc_openers(line, state):
             if delim is not None:
                 spans.append((i, stop, delim, dash)); i = stop; continue
         i += 1
-    state[0], state[1] = quote, frames
+    state[0], state[1], state[2] = quote, frames, comment
     return spans
 def strip_heredocs(cmd):
-    lines, exact, tabs, out, i, state = cmd.split("\n"), {}, {}, [], 0, [None, []]
+    lines, exact, tabs, out, i, state = cmd.split("\n"), {}, {}, [], 0, [None, [], False]
+    pending = None
     for n, line in enumerate(lines):
         exact.setdefault(line, []).append(n); tabs.setdefault(line.lstrip("\t"), []).append(n)
     while i < len(lines):
@@ -156,14 +159,24 @@ def strip_heredocs(cmd):
             parts, prev = [], 0
             for start, stop in spans:
                 parts.append(line[prev:start]); prev = stop
-            parts.append(line[prev:]); out.append("".join(parts))
+            parts.append(line[prev:]); piece = "".join(parts)
         else:
-            out.append(line)
+            piece = line
+        if pending is not None:
+            piece = pending + piece; pending = None
+        trailing = len(line) - len(line.rstrip("\\"))
+        if (trailing % 2 and state[0] not in ("'", ANSI) and not state[2]
+                and piece.endswith("\\")):
+            pending = piece[:-1]
+        else:
+            out.append(piece)
         i = end + 1
+    if pending is not None:
+        out.append(pending)
     return out
 TEXT = re.compile(r"""\\.|\$'(?:\\.|[^'\\])*'|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*|[<>]&|&>""", re.S)
-STRUCT = str.maketrans("()`$~", "\x01\x02\x04\x05\x06")
-DQUOTE = str.maketrans("()`~", "\x01\x02\x04\x06"); UNMASK = str.maketrans("\x01\x02\x04", "()`")
+STRUCT = str.maketrans("()`$~;", "\x01\x02\x04\x05\x06\x07")
+DQUOTE = str.maketrans("()`~;", "\x01\x02\x04\x06\x07"); UNMASK = str.maketrans("\x01\x02\x04\x07", "()`;")
 LIT_UNMASK = str.maketrans("\x05\x06", "$~"); SUB = "\x03"
 def plain(m):
     s = m.group(0)
@@ -487,12 +500,13 @@ def shell_c_command(seg, i):
         return seg[j]
     return None
 def find_hint(seg, i, cwd):
-    j = i + 1
+    j, follows = i + 1, False
     while j < len(seg):
         a = seg[j]
         if a == "--":
             j += 1; break
-        if a == "-P":
+        if a in ("-L", "-H", "-P"):
+            follows = a != "-P"
             j += 1
         elif a == "-D":
             j += 2
@@ -500,9 +514,30 @@ def find_hint(seg, i, cwd):
             j += 1
         else:
             break
-    for a in seg[j:]:
-        if a.startswith(("-", "(", "!")):
-            break
+    if follows:
+        return None
+    start = j
+    while j < len(seg) and not seg[j].startswith("-") and seg[j] not in ("(", "!"):
+        j += 1
+    end = j
+    while j < len(seg):
+        a = seg[j]
+        j += 1
+        if a == "-follow":
+            return None
+        if a in ("-exec", "-execdir", "-ok", "-okdir"):
+            while j < len(seg):
+                j += 1
+                if seg[j-1] == ";" or (a.startswith("-exec") and seg[j-2] == "{}" and seg[j-1] == "+"):
+                    break
+        elif a in ("-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename",
+                   "-lname", "-ilname", "-regex", "-iregex", "-printf",
+                   "-fprint", "-fprint0", "-fls", "-anewer", "-cnewer",
+                   "-samefile", "-user", "-group", "-fstype", "-files0-from") or a.startswith("-newer"):
+            j += 1
+        elif a == "-fprintf":
+            j += 2
+    for a in seg[start:end]:
         shown = a.translate(LIT_UNMASK); p = os.path.join(cwd, expand(a).translate(LIT_UNMASK))
         if not p.endswith("/") and os.path.islink(p) and os.path.isdir(p):
             msg = (f"find hint: '{shown}' is a symlink to a directory; find does not descend "
@@ -623,7 +658,7 @@ def check(cmd, cwd=""):
                 inner = check(script.translate(LIT_UNMASK), cwd)
                 if inner:
                     return inner
-        if i is None or os.path.basename(seg[i]) != "find" or any(a in ("-L", "-H", "-follow") for a in seg[i + 1:]):
+        if i is None or os.path.basename(seg[i]) != "find":
             continue
         hint = find_hint(seg, i, cwd)
         if hint:

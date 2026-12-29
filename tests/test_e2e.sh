@@ -16,6 +16,7 @@ echo 'send_message timers quokka' > "$H/.ssh/id_ed25519"
 echo '{"token":"x"}' > "$H/.codex/auth.json"; git -C "$H/.codex" init -q; git -C "$H/.codex/repo" init -q; git -C "$H/.config" init -q; echo 'send_message timers quokka' > "$H/.codex/repo/n.md"; echo 'gcloud token' > "$H/.config/gcloud/credentials.db"
 git -C "$R" init -q && git -C "$R" add -A
 ln -s "$H/real" "$H/linkdir"
+ln -s "$H/real" "$H/!linkdir"; ln -s "$H/real" "$H/(linkdir)"
 ln -s "$H/real" "$H/p (1)"
 mkdir "$H/real/deep"; ln -s "$H/real/deep" "$H/far"
 B="$T/bin"; mkdir "$B"; for n in paths snippet adaptive; do ln -s "$S/token-reduce.sh" "$B/token-reduce-$n.sh"; done
@@ -160,6 +161,9 @@ fi
 RHREL="$T/relbare"; mkdir -p "$RHREL"; echo 'relhome marker' > "$RHREL/marker.md"; git -C "$RHREL" init -q
 out="$(cd "$T" && HOME='missing/../relbare' TOKEN_REDUCE_REPO_ROOT="$RHREL" "$B/token-reduce-paths.sh" marker 2>"$T/err")"; rc=$?
 chk "relative unenterable HOME still refuses the home root" bash -c '[[ $1 == 2 && -z $2 ]] && grep -q "not searching" "$3"' _ "$rc" "$out" "$T/err"
+SU="$T/symunenter"; mkdir -p "$SU/target/home/deep/x-holdout"; echo 'symlink holdout marker' > "$SU/target/home/deep/x-holdout/n.md"; ln -s "$SU/target" "$SU/link"
+out="$(cd "$R" && HOME="$SU/link/nodir/../home" TOKEN_REDUCE_REPO_ROOT="$SU/target/home/deep/x-holdout" "$B/token-reduce-paths.sh" holdout marker 2>"$T/err"; echo "rc=$?")"
+chk "symlinked unenterable HOME still refuses a holdout root" bash -c '[[ $1 == *"rc=2"* && $1 != *n.md* ]] && grep -q "not searching" "$2"' _ "$out" "$T/err"
 LN="$T/locked"; mkdir "$LN"; chmod 000 "$LN"
 out="$(cd "$R" && HOME="$H" TOKEN_REDUCE_REPO_ROOT="$LN" "$B/token-reduce-snippet.sh" quokka 2>"$T/err")"; rc=$?
 chmod 700 "$LN"
@@ -222,6 +226,11 @@ python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"comman
 chk "hook 10KB real find hint" bash -c 'HOME="$1" python3 "$2" < "$3" | grep -q additionalContext' _ "$H" "$S/symlink-find-hint.py" "$T/medium.json"
 chk "hook trailing slash silent" test -z "$(bash_in "find $H/linkdir/ -name x")"
 chk "hook -L silent" test -z "$(bash_in "find -L $H/linkdir")"
+chk "hook ! start path is a path, not an expression" grep -q additionalContext <<<"$(bash_in "cd $H && find '!linkdir' -name x")"
+chk "hook parenthesized start path is a path, not an expression" grep -q additionalContext <<<"$(bash_in "cd $H && find '(linkdir)' -name x")"
+chk "hook -L after find path in -exec is not find's option" grep -q additionalContext <<<"$(bash_in "find $H/linkdir -exec stat -L {} ;")"
+chk "hook -H after find path in -exec is not find's option" grep -q additionalContext <<<"$(bash_in "find $H/linkdir -exec stat -H {} ;")"
+chk "hook -follow after find path in -exec is not find's option" grep -q additionalContext <<<"$(bash_in "find $H/linkdir -exec echo -follow {} ;")"
 chk "hook find -- before the path hints" grep -q additionalContext <<<"$(bash_in "find -- $H/linkdir -name x")"
 chk "hook real dir silent" test -z "$(bash_in "find $H/real -name x")"
 chk "hook ~ expands" grep -q additionalContext <<<"$(bash_in 'find ~/linkdir -name x')"
@@ -398,6 +407,7 @@ chk "hook double-quoted substitution uses current cwd" grep -q additionalContext
 chk "hook cd to a literal \$HOME folder silent" test -z "$(bash_cwd "$H" 'cd \\$HOME && find linkdir')"
 chk "hook cd to a literal ~ folder silent" test -z "$(bash_cwd "$H" 'cd \"~\" && find linkdir')"
 chk "hook cd -P still finds from the physical cwd" grep -q additionalContext <<<"$(bash_cwd "$H" 'cd -P far/.. && find ../linkdir')"
+chk "hook backslash-newline continuation hints" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* && $3 == *additionalContext* && -z $4 ]]' _ "$(js_in "find \\"$'\n'"$H/linkdir")" "$(js_in "find \"$H/link\\"$'\n'"dir\"")" "$(js_in "cd $H \\"$'\n'"&& find linkdir")" "$(js_in "echo 'a \\"$'\n'"find $H/linkdir'")"
 chk "hook grouped cd options resolve in order" bash -c '[[ -z $1 && $2 == *additionalContext* ]]' _ "$(bash_cwd "$H" 'cd -LP far/.. && find linkdir')" "$(bash_cwd "$H" 'cd -PL far/.. && find linkdir')"
 
 D="$T/dhome"; mkdir -p "$D/skill/scripts"
