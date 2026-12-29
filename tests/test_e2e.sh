@@ -398,6 +398,7 @@ chk "hook double-quoted substitution uses current cwd" grep -q additionalContext
 chk "hook cd to a literal \$HOME folder silent" test -z "$(bash_cwd "$H" 'cd \\$HOME && find linkdir')"
 chk "hook cd to a literal ~ folder silent" test -z "$(bash_cwd "$H" 'cd \"~\" && find linkdir')"
 chk "hook cd -P still finds from the physical cwd" grep -q additionalContext <<<"$(bash_cwd "$H" 'cd -P far/.. && find ../linkdir')"
+chk "hook backslash-newline continuation hints" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* && $3 == *additionalContext* && -z $4 ]]' _ "$(js_in "find \\"$'\n'"$H/linkdir")" "$(js_in "find \"$H/link\\"$'\n'"dir\"")" "$(js_in "cd $H \\"$'\n'"&& find linkdir")" "$(js_in "echo 'a \\"$'\n'"find $H/linkdir'")"
 chk "hook grouped cd options resolve in order" bash -c '[[ -z $1 && $2 == *additionalContext* ]]' _ "$(bash_cwd "$H" 'cd -LP far/.. && find linkdir')" "$(bash_cwd "$H" 'cd -PL far/.. && find linkdir')"
 
 D="$T/dhome"; mkdir -p "$D/skill/scripts"
