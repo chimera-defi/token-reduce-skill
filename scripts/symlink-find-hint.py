@@ -83,7 +83,8 @@ def heredoc_word(line, j):  # delimiter word after shell quote removal
 ANSI = "\x00"
 def heredoc_openers(line, state):
     spans, i, n = [], 0, len(line)
-    quote, frames = state
+    quote, frames, _ = state
+    comment = False
     while i < n:
         c = line[i]
         if quote == ANSI:
@@ -107,6 +108,7 @@ def heredoc_openers(line, state):
             if c in "'\"":
                 quote = c; i += 1; continue
             if c == "#" and (i == 0 or line[i - 1] in " \t\n;&|()"):
+                comment = True
                 break
         astart = None
         if line.startswith("$((", i):
@@ -140,10 +142,11 @@ def heredoc_openers(line, state):
             if delim is not None:
                 spans.append((i, stop, delim, dash)); i = stop; continue
         i += 1
-    state[0], state[1] = quote, frames
+    state[0], state[1], state[2] = quote, frames, comment
     return spans
 def strip_heredocs(cmd):
-    lines, exact, tabs, out, i, state = cmd.split("\n"), {}, {}, [], 0, [None, []]
+    lines, exact, tabs, out, i, state = cmd.split("\n"), {}, {}, [], 0, [None, [], False]
+    pending = None
     for n, line in enumerate(lines):
         exact.setdefault(line, []).append(n); tabs.setdefault(line.lstrip("\t"), []).append(n)
     while i < len(lines):
@@ -156,10 +159,20 @@ def strip_heredocs(cmd):
             parts, prev = [], 0
             for start, stop in spans:
                 parts.append(line[prev:start]); prev = stop
-            parts.append(line[prev:]); out.append("".join(parts))
+            parts.append(line[prev:]); piece = "".join(parts)
         else:
-            out.append(line)
+            piece = line
+        if pending is not None:
+            piece = pending + piece; pending = None
+        trailing = len(line) - len(line.rstrip("\\"))
+        if (trailing % 2 and state[0] not in ("'", ANSI) and not state[2]
+                and piece.endswith("\\")):
+            pending = piece[:-1]
+        else:
+            out.append(piece)
         i = end + 1
+    if pending is not None:
+        out.append(pending)
     return out
 TEXT = re.compile(r"""\\.|\$'(?:\\.|[^'\\])*'|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*|[<>]&|&>""", re.S)
 STRUCT = str.maketrans("()`$~", "\x01\x02\x04\x05\x06")
