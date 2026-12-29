@@ -160,6 +160,9 @@ fi
 RHREL="$T/relbare"; mkdir -p "$RHREL"; echo 'relhome marker' > "$RHREL/marker.md"; git -C "$RHREL" init -q
 out="$(cd "$T" && HOME='missing/../relbare' TOKEN_REDUCE_REPO_ROOT="$RHREL" "$B/token-reduce-paths.sh" marker 2>"$T/err")"; rc=$?
 chk "relative unenterable HOME still refuses the home root" bash -c '[[ $1 == 2 && -z $2 ]] && grep -q "not searching" "$3"' _ "$rc" "$out" "$T/err"
+SU="$T/symunenter"; mkdir -p "$SU/target/home/deep/x-holdout"; echo 'symlink holdout marker' > "$SU/target/home/deep/x-holdout/n.md"; ln -s "$SU/target" "$SU/link"
+out="$(cd "$R" && HOME="$SU/link/nodir/../home" TOKEN_REDUCE_REPO_ROOT="$SU/target/home/deep/x-holdout" "$B/token-reduce-paths.sh" holdout marker 2>"$T/err"; echo "rc=$?")"
+chk "symlinked unenterable HOME still refuses a holdout root" bash -c '[[ $1 == *"rc=2"* && $1 != *n.md* ]] && grep -q "not searching" "$2"' _ "$out" "$T/err"
 LN="$T/locked"; mkdir "$LN"; chmod 000 "$LN"
 out="$(cd "$R" && HOME="$H" TOKEN_REDUCE_REPO_ROOT="$LN" "$B/token-reduce-snippet.sh" quokka 2>"$T/err")"; rc=$?
 chmod 700 "$LN"

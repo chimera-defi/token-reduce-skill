@@ -70,9 +70,12 @@ norm() {  # lexical cleanup for a path cd could not enter; never touches the dis
   if (( ${#out[@]} )); then printf '%s%s' "$pre" "${out[*]}"; else printf '%s' "$pre"; fi
 }
 start_dir="$(pwd -P 2>/dev/null)" || start_dir="${PWD:-/}"
-abs_norm() {  # lexical cleanup of a path relative to the starting folder
-  local p="$1"
+abs_norm() {  # canonical path relative to the starting folder; resolves symlinks when possible
+  local p="$1" r
   [[ $p == /* ]] || p="$start_dir/$p"
+  if type -P realpath >/dev/null 2>&1 && r="$(realpath -m -- "$p" 2>/dev/null)" && [[ -n $r ]]; then
+    printf '%s' "$r"; return
+  fi
   norm "$p"
 }
 given="$root"
