@@ -162,8 +162,8 @@ def strip_heredocs(cmd):
         i = end + 1
     return out
 TEXT = re.compile(r"""\\.|\$'(?:\\.|[^'\\])*'|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*|[<>]&|&>""", re.S)
-STRUCT = str.maketrans("()`$~", "\x01\x02\x04\x05\x06")
-DQUOTE = str.maketrans("()`~", "\x01\x02\x04\x06"); UNMASK = str.maketrans("\x01\x02\x04", "()`")
+STRUCT = str.maketrans("()`$~;", "\x01\x02\x04\x05\x06\x07")
+DQUOTE = str.maketrans("()`~;", "\x01\x02\x04\x06\x07"); UNMASK = str.maketrans("\x01\x02\x04\x07", "()`;")
 LIT_UNMASK = str.maketrans("\x05\x06", "$~"); SUB = "\x03"
 def plain(m):
     s = m.group(0)
@@ -487,12 +487,13 @@ def shell_c_command(seg, i):
         return seg[j]
     return None
 def find_hint(seg, i, cwd):
-    j = i + 1
+    j, follows = i + 1, False
     while j < len(seg):
         a = seg[j]
         if a == "--":
             j += 1; break
-        if a == "-P":
+        if a in ("-L", "-H", "-P"):
+            follows = a != "-P"
             j += 1
         elif a == "-D":
             j += 2
@@ -500,9 +501,30 @@ def find_hint(seg, i, cwd):
             j += 1
         else:
             break
-    for a in seg[j:]:
-        if a.startswith("-") or a in ("(", ")", "!"):
-            break
+    if follows:
+        return None
+    start = j
+    while j < len(seg) and not seg[j].startswith("-") and seg[j] not in ("(", "!"):
+        j += 1
+    end = j
+    while j < len(seg):
+        a = seg[j]
+        j += 1
+        if a == "-follow":
+            return None
+        if a in ("-exec", "-execdir", "-ok", "-okdir"):
+            while j < len(seg):
+                j += 1
+                if seg[j-1] == ";" or (a.startswith("-exec") and seg[j-2] == "{}" and seg[j-1] == "+"):
+                    break
+        elif a in ("-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename",
+                   "-lname", "-ilname", "-regex", "-iregex", "-printf",
+                   "-fprint", "-fprint0", "-fls", "-anewer", "-cnewer",
+                   "-samefile", "-user", "-group", "-fstype", "-files0-from") or a.startswith("-newer"):
+            j += 1
+        elif a == "-fprintf":
+            j += 2
+    for a in seg[start:end]:
         shown = a.translate(LIT_UNMASK); p = os.path.join(cwd, expand(a).translate(LIT_UNMASK))
         if not p.endswith("/") and os.path.islink(p) and os.path.isdir(p):
             msg = (f"find hint: '{shown}' is a symlink to a directory; find does not descend "
@@ -543,29 +565,6 @@ def cd_cwd(seg, cwd, lone):
             else:
                 cwd = os.path.normpath(cwd)
     return cwd
-def find_follows(seg, i):
-    j = i + 1
-    while j < len(seg):
-        a = seg[j]
-        if a == "--":
-            break
-        if a in ("-L", "-H"):
-            return True
-        if a == "-P":
-            j += 1; continue
-        if a == "-D":
-            j += 2; continue
-        if a.startswith(("-D", "-O")):
-            j += 1; continue
-        break
-    while j < len(seg):
-        a = seg[j]
-        if a in ("-exec", "-execdir", "-ok", "-okdir"):
-            return False
-        if a == "-follow":
-            return True
-        j += 1
-    return False
 def check(cmd, cwd=""):
     cmd = re.sub(r"^\s*rtk\s+(proxy\s+)?", "", cmd)
     stack, sep = [], ""
@@ -646,7 +645,7 @@ def check(cmd, cwd=""):
                 inner = check(script.translate(LIT_UNMASK), cwd)
                 if inner:
                     return inner
-        if i is None or os.path.basename(seg[i]) != "find" or find_follows(seg, i):
+        if i is None or os.path.basename(seg[i]) != "find":
             continue
         hint = find_hint(seg, i, cwd)
         if hint:
