@@ -501,7 +501,7 @@ def find_hint(seg, i, cwd):
         else:
             break
     for a in seg[j:]:
-        if a.startswith(("-", "(", "!")):
+        if a.startswith("-") or a in ("(", ")", "!"):
             break
         shown = a.translate(LIT_UNMASK); p = os.path.join(cwd, expand(a).translate(LIT_UNMASK))
         if not p.endswith("/") and os.path.islink(p) and os.path.isdir(p):
@@ -543,6 +543,29 @@ def cd_cwd(seg, cwd, lone):
             else:
                 cwd = os.path.normpath(cwd)
     return cwd
+def find_follows(seg, i):
+    j = i + 1
+    while j < len(seg):
+        a = seg[j]
+        if a == "--":
+            break
+        if a in ("-L", "-H"):
+            return True
+        if a == "-P":
+            j += 1; continue
+        if a == "-D":
+            j += 2; continue
+        if a.startswith(("-D", "-O")):
+            j += 1; continue
+        break
+    while j < len(seg):
+        a = seg[j]
+        if a in ("-exec", "-execdir", "-ok", "-okdir"):
+            return False
+        if a == "-follow":
+            return True
+        j += 1
+    return False
 def check(cmd, cwd=""):
     cmd = re.sub(r"^\s*rtk\s+(proxy\s+)?", "", cmd)
     stack, sep = [], ""
@@ -623,7 +646,7 @@ def check(cmd, cwd=""):
                 inner = check(script.translate(LIT_UNMASK), cwd)
                 if inner:
                     return inner
-        if i is None or os.path.basename(seg[i]) != "find" or any(a in ("-L", "-H", "-follow") for a in seg[i + 1:]):
+        if i is None or os.path.basename(seg[i]) != "find" or find_follows(seg, i):
             continue
         hint = find_hint(seg, i, cwd)
         if hint:
