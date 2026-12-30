@@ -705,7 +705,6 @@ def check(cmd, cwd=""):
         if raw and all(t == "!" for t in raw) and nxt and all(c == "(" for c in nxt):
             sc = dead or (prev_det and ((prev_sep == "&&" and not prev_ok) or (prev_sep == "||" and prev_ok)))
             grp_pend = 1 if sc else 0
-            gneg.append(len(raw))
             prev_skip = True
             continue
         st_det, st_ok, st_dead = seg_status(raw, lead_redir, cwd, lone)
