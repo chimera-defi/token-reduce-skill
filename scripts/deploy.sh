@@ -57,7 +57,14 @@ for dst in "${dsts[@]}"; do
   check_parents "$dst"
 done
 if [[ $mode == --apply ]]; then
-  check_parents "$HOME/backups/.token-reduce-preflight"
+  need=0
+  for i in "${!srcs[@]}"; do
+    src="${srcs[$i]}"; dst="${dsts[$i]}"
+    [[ -e $dst || -L $dst ]] || continue
+    if [[ -f $dst && ! -L $dst ]] && cmp -s -- "$src" "$dst" && [[ -x $dst ]]; then continue; fi
+    need=1; break
+  done
+  if [[ $need == 1 ]]; then check_parents "$HOME/backups/.token-reduce-preflight"; fi
 fi
 for i in "${!srcs[@]}"; do
   src="${srcs[$i]}"; dst="${dsts[$i]}"
