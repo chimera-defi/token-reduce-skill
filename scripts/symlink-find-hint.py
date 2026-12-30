@@ -290,7 +290,7 @@ def segments(cmd):
         else:
             seg.append(t.translate(UNMASK))
     yield seg, ""
-LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "timeout")
+LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "timeout", "nohup")
 CONTROL = ("if", "then", "elif", "else", "while", "until", "do", "{", "!", "coproc")
 def function_name(t):
     return t not in CONTROL and re.match(r"^[^\s;&|()<>{}]+$", t) is not None
@@ -468,6 +468,11 @@ def skip_time(seg, i, external=False):
         if i < len(seg) and seg[i] == flag:
             i += 1
     return i
+def skip_nohup(seg, i):
+    i += 1
+    if i < len(seg) and seg[i] == "--":
+        i += 1
+    return i
 def skip_xargs(seg, i):
     i += 1; one = ("-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter",
            "--max-lines", "--max-args", "--max-procs", "--max-chars", "--process-slot-var")
@@ -486,7 +491,8 @@ def skip_xargs(seg, i):
         break
     return i
 SKIP = {"command": skip_command_wrapper, "env": skip_env, "sudo": skip_sudo,
-        "timeout": skip_timeout, "nice": skip_nice, "time": skip_time, "xargs": skip_xargs}
+        "timeout": skip_timeout, "nice": skip_nice, "time": skip_time, "xargs": skip_xargs,
+        "nohup": skip_nohup}
 def command_start(seg, lead_redir):
     i = 0
     while i < len(seg) and assignment(seg[i]):
@@ -636,6 +642,10 @@ def seg_status(seg, lead_redir, cwd, lone):
     if i is None:
         return False, False, False
     name = os.path.basename(words[i])
+    if name in ("exit", "cd") and "nohup" in words[:i]:
+        okv = False
+        if neg % 2: okv = True
+        return True, okv, False
     if name in ("true", ":"):
         okv = True
         if neg % 2: okv = False
@@ -644,7 +654,7 @@ def seg_status(seg, lead_redir, cwd, lone):
         okv = False
         if neg % 2: okv = True
         return True, okv, False
-    if name == "exit":
+    if name == "exit" and not lone:
         rest = words[i + 1:]
         ops = [t for t in rest if t != "--" and not (t.startswith("-") and t != "-" and len(t) > 1)]
         ops = [t for t in ops if t != "-"]
@@ -665,7 +675,7 @@ def seg_status(seg, lead_redir, cwd, lone):
 def check(cmd, cwd=""):
     cmd = re.sub(r"^\s*rtk\s+(proxy\s+)?", "", cmd)
     stack, sep = [], ""
-    dstack = []; gstack = []
+    dstack = []; gstack = []; bstack = []
     prev_sep, prev_det, prev_ok, dead = "", False, False, False
     prev_skip = False; grp_sc = False; grp_pend = 0
     snap = (False, False)
@@ -687,6 +697,16 @@ def check(cmd, cwd=""):
                     dead = dstack.pop()
                 if gstack:
                     grp_sc = gstack.pop()
+        bw = raw
+        while bw and bw[0] in CONTROL_NOBRACE:
+            bw = bw[1:]
+        if bw and bw[0] == "{":
+            bstack.append((dead, prev_det, prev_ok, prev_sep))
+        if bw and bw[0] == "}" and bstack:
+            snap_d, snap_pd, snap_po, snap_ps = bstack.pop()
+            piped = any(("|" in s.replace("||", "")) or ("&" in s.replace("&&", "")) for s in (sep, nxt))
+            if piped:
+                dead, prev_det, prev_ok, prev_sep = snap_d, snap_pd, snap_po, snap_ps
         if grp_pend:
             grp_sc = True
             grp_pend = 0
