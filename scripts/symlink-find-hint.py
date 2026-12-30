@@ -600,9 +600,37 @@ def cd_cwd(seg, cwd, lone):
             else:
                 cwd = os.path.normpath(cwd)
     return cwd
+def seg_status(seg, lead_redir, cwd, lone):
+    words = [w for w in seg]
+    while words and words[0] in CONTROL:
+        words = words[1:]
+    words = strip_leading_redirs(words)
+    k = 0
+    while k < len(words) and assignment(words[k]):
+        k += 1
+    i = command_start(words, lead_redir)
+    if i is None:
+        return False, False, False
+    name = os.path.basename(words[i])
+    if name in ("true", ":"):
+        return True, True, False
+    if name == "false":
+        return True, False, False
+    if name == "exit":
+        return True, False, True
+    if name == "cd" and not lone:
+        rest = words[i + 1:]
+        ops = [t for t in rest if t != "--" and not (t.startswith("-") and t != "-" and len(t) > 1)]
+        ops = [t for t in ops if t != "-"]
+        if len(ops) > 1 or "-" in [t for t in rest]:
+            return False, False, False
+        cwd2 = cd_cwd(words[i:], cwd, lone)
+        return True, os.path.isdir(cwd2), False
+    return False, False, False
 def check(cmd, cwd=""):
     cmd = re.sub(r"^\s*rtk\s+(proxy\s+)?", "", cmd)
     stack, sep = [], ""
+    prev_sep, prev_det, prev_ok, dead = "", False, False, False
     fn, fn_pending = None, False
     for seg, nxt in segments(cmd):
         lead_redir = leading_redir(seg)
@@ -613,7 +641,15 @@ def check(cmd, cwd=""):
             elif ch == ")" and stack:
                 cwd = stack.pop()
         lone = "|" in sep.replace("||", "") or re.search("[|&]", nxt.replace("||", "").replace("&&", ""))
+        prev_sep = sep
         sep = nxt; lead = lead_words(raw); opened_inline = False
+        st_det, st_ok, st_dead = seg_status(raw, lead_redir, cwd, lone)
+        if dead or (prev_det and ((prev_sep == "&&" and not prev_ok) or (prev_sep == "||" and prev_ok))):
+            continue
+        if fn is None and not fn_pending:
+            prev_det, prev_ok = st_det, st_ok
+            if st_dead:
+                dead = True
         if fn_pending:
             if not lead:
                 continue
@@ -672,7 +708,10 @@ def check(cmd, cwd=""):
             else:
                 break
         if m is not None and seg[m:m + 1] == ["cd"]:
-            cwd = cd_cwd(seg[m:], cwd, lone); continue
+            new = cd_cwd(seg[m:], cwd, lone)
+            if os.path.isdir(new) or new == cwd:
+                cwd = new
+            continue
         i = command_start(seg, lead_redir)
         if i is not None and os.path.basename(seg[i]) in SHELLS:
             script = shell_c_command(seg, i)
