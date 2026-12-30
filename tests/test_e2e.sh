@@ -392,6 +392,8 @@ python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"comman
 chk "hook many unclosed substitutions bounded" bash -c 'out="$(HOME="$1" timeout 2 python3 "$2" < "$3")"; [[ $? == 0 && -z $out ]]' _ "$H" "$S/symlink-find-hint.py" "$T/unbalanced.json"
 python3 -c 'import json,sys; h=sys.argv[1]; json.dump({"tool_name":"Bash","tool_input":{"command":"echo \"" + "$(" * 6000 + "\"; find " + h + "/linkdir"}}, sys.stdout)' "$H" > "$T/unbalanced-find.json"
 chk "hook unclosed substitutions still reaches later find" bash -c 'out="$(HOME="$1" timeout 2 python3 "$2" < "$3")"; [[ $? == 0 && $out == *additionalContext* ]]' _ "$H" "$S/symlink-find-hint.py" "$T/unbalanced-find.json"
+python3 -c 'import json,sys; json.dump({"tool_name":"Bash","tool_input":{"command":"a\\\n" * 6000 + "; find ~/linkdir"}}, sys.stdout)' > "$T/cont.json"
+chk "hook long continuation chain bounded and hints" bash -c 'out="$(HOME="$1" timeout 2 python3 "$2" < "$3")"; [[ $? == 0 && $out == *additionalContext* ]]' _ "$H" "$S/symlink-find-hint.py" "$T/cont.json"
 chk "hook heredoc body silent" test -z "$(bash_in "cat <<E\\nfind $H/linkdir x\\nE")"
 chk "piped stdin still searches repo" grep -q "./README.md" <<<"$(cd "$R" && echo zzz | HOME="$H" "$B/token-reduce-paths.sh" quokka)"
 echo 'garbage{' | hook >"$T/g.out"; chk "hook garbage rc0 silent" test $? -eq 0 -a ! -s "$T/g.out"

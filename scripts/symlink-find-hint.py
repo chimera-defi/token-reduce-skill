@@ -32,7 +32,8 @@ def ansi_c_word(line, j):  # j is just past the opening quote of $'...'
             while k < n and k - j < limit and line[k] in "0123456789abcdefABCDEF":
                 k += 1
             if k > j:
-                out.append(chr(int(line[j:k], 16))); j = k; continue
+                v = int(line[j:k], 16)
+                out.append(chr(v) if v <= 0x10FFFF else "\ufffd"); j = k; continue
         if e == "c" and j < n:
             out.append(chr(ord(line[j]) & 0x1f)); j += 1; continue
         out.append("\\" + e)
@@ -147,6 +148,7 @@ def heredoc_openers(line, state):
 def strip_heredocs(cmd):
     lines, exact, tabs, out, i, state = cmd.split("\n"), {}, {}, [], 0, [None, [], False]
     pending = snapshot = None
+    budget, joining = 300000, True  # bound continuation rescans + heredoc closer scans
     for n, line in enumerate(lines):
         exact.setdefault(line, []).append(n); tabs.setdefault(line.lstrip("\t"), []).append(n)
     consumed = []
@@ -158,6 +160,9 @@ def strip_heredocs(cmd):
         else:
             state[0], state[1], state[2] = snapshot[0], [f[:] for f in snapshot[1]], snapshot[2]
             line = pending + lines[i]; consumed.append(lines[i])
+            budget -= len(line)
+            if budget < 0:
+                joining = False
         end, spans = i, []
         openers = heredoc_openers(line, state)
         closed = [False] * len(openers)
@@ -167,14 +172,17 @@ def strip_heredocs(cmd):
                 end = closes[k]; spans.append((start, stop)); closed[n_] = True; continue
             m, txt = end + 1, None
             while m < len(lines):
+                budget -= 1
+                if budget < 0:
+                    break
                 txt = lines[m]
                 while txt.endswith("\\") and (len(txt) - len(txt.rstrip("\\"))) % 2 == 1 and m + 1 < len(lines):
-                    txt = txt[:-1] + lines[m + 1]; m += 1
+                    budget -= 1; txt = txt[:-1] + lines[m + 1]; m += 1
                 if (txt.lstrip("\t") if dash else txt) == delim and m > i:
                     end = m; spans.append((start, stop)); closed[n_] = True; break
                 m += 1
         trailing = len(line) - len(line.rstrip("\\"))
-        if trailing % 2 and state[0] not in ("'", ANSI) and not state[2]:
+        if joining and trailing % 2 and state[0] not in ("'", ANSI) and not state[2]:
             pending = line[:-1]; i += 1; continue
         pending = None
         if not spans and any(op[2] in consumed for op, cl in zip(openers, closed) if not cl):
