@@ -148,7 +148,7 @@ def heredoc_openers(line, state):
 def strip_heredocs(cmd):
     lines, exact, tabs, out, i, state = cmd.split("\n"), {}, {}, [], 0, [None, [], False]
     pending = snapshot = None
-    budget, joining = 300000, True  # bound continuation rescans + heredoc closer scans
+    budget, joining = 2000000, True  # bound continuation rescans + heredoc closer scans
     for n, line in enumerate(lines):
         exact.setdefault(line, []).append(n); tabs.setdefault(line.lstrip("\t"), []).append(n)
     consumed = []
