@@ -32,7 +32,8 @@ def ansi_c_word(line, j):  # j is just past the opening quote of $'...'
             while k < n and k - j < limit and line[k] in "0123456789abcdefABCDEF":
                 k += 1
             if k > j:
-                out.append(chr(int(line[j:k], 16))); j = k; continue
+                v = int(line[j:k], 16)
+                out.append(chr(v) if v <= 0x10FFFF else "\ufffd"); j = k; continue
         if e == "c" and j < n:
             out.append(chr(ord(line[j]) & 0x1f)); j += 1; continue
         out.append("\\" + e)
@@ -147,19 +148,40 @@ def heredoc_openers(line, state):
 def strip_heredocs(cmd):
     lines, exact, tabs, out, i, state = cmd.split("\n"), {}, {}, [], 0, [None, [], False]
     pending = snapshot = None
+    budget = 2000000  # bound heredoc closer scans
     for n, line in enumerate(lines):
         exact.setdefault(line, []).append(n); tabs.setdefault(line.lstrip("\t"), []).append(n)
     consumed = []
     while i < len(lines):
-        if pending is None:
-            consumed = []
-            snapshot = (state[0], [f[:] for f in state[1]], state[2])
-            line = lines[i]
-        else:
-            state[0], state[1], state[2] = snapshot[0], [f[:] for f in snapshot[1]], snapshot[2]
-            line = pending + lines[i]; consumed.append(lines[i])
-        end, spans = i, []
+        consumed = []
+        snapshot = (state[0], [f[:] for f in state[1]], state[2])
+        line = lines[i]
         openers = heredoc_openers(line, state)
+        joined = False
+        while True:
+            trailing = len(line) - len(line.rstrip("\\"))
+            if trailing % 2 and state[0] not in ("'", ANSI) and not state[2]:
+                pending = line[:-1]
+                i += 1
+                if i >= len(lines):
+                    break
+                consumed.append(lines[i])
+                line = pending + lines[i]
+                heredoc_openers(lines[i], state)
+                joined = True
+                continue
+            break
+        if pending is not None and i >= len(lines):
+            out.append(pending); pending = None
+            break
+        pending = None
+        if joined:
+            if "<<" in line:
+                state[0], state[1], state[2] = snapshot[0], [f[:] for f in snapshot[1]], snapshot[2]
+                openers = heredoc_openers(line, state)
+            else:
+                openers = []
+        end, spans = i, []
         closed = [False] * len(openers)
         for n_, (start, stop, delim, dash) in enumerate(openers):
             closes = (tabs if dash else exact).get(delim, []); k = bisect.bisect_right(closes, end)
@@ -167,16 +189,15 @@ def strip_heredocs(cmd):
                 end = closes[k]; spans.append((start, stop)); closed[n_] = True; continue
             m, txt = end + 1, None
             while m < len(lines):
+                budget -= 1
+                if budget < 0:
+                    break
                 txt = lines[m]
                 while txt.endswith("\\") and (len(txt) - len(txt.rstrip("\\"))) % 2 == 1 and m + 1 < len(lines):
-                    txt = txt[:-1] + lines[m + 1]; m += 1
+                    budget -= 1; txt = txt[:-1] + lines[m + 1]; m += 1
                 if (txt.lstrip("\t") if dash else txt) == delim and m > i:
                     end = m; spans.append((start, stop)); closed[n_] = True; break
                 m += 1
-        trailing = len(line) - len(line.rstrip("\\"))
-        if trailing % 2 and state[0] not in ("'", ANSI) and not state[2]:
-            pending = line[:-1]; i += 1; continue
-        pending = None
         if not spans and any(op[2] in consumed for op, cl in zip(openers, closed) if not cl):
             delim2, dash2 = next((op[2], op[3]) for op, cl in zip(openers, closed) if not cl and op[2] in consumed)
             m = i + 1
