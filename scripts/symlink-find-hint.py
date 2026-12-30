@@ -650,7 +650,7 @@ def seg_status(seg, lead_redir, cwd, lone):
         okv = False
         if neg % 2: okv = True
         return True, okv, False
-    if name == "exit":
+    if name == "exit" and not lone:
         rest = words[i + 1:]
         ops = [t for t in rest if t != "--" and not (t.startswith("-") and t != "-" and len(t) > 1)]
         ops = [t for t in ops if t != "-"]
