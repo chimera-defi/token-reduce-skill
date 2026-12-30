@@ -633,6 +633,8 @@ def find_hint(seg, i, cwd):
         j += 1
         if a == "-follow":
             return None
+        if re.match(r"^-[LHPDO]", a):
+            return None
         if a in ("-exec", "-execdir", "-ok", "-okdir"):
             while j < len(seg):
                 j += 1
