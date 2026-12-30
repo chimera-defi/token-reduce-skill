@@ -513,7 +513,7 @@ def command_start(seg, lead_redir):
             return None
         external = external or name != "time" or time_external; i = j
         # only env, sudo (not after --) and the shell keyword time take VAR=VAL; elsewhere it is the command word
-        if name == "env" or (name == "sudo" and seg[i - 1] != "--") or (name == "time" and not time_external):
+        if name == "env" or (name == "sudo" and i <= len(seg) and seg[i - 1] != "--") or (name == "time" and not time_external):
             while i < len(seg) and assignment(seg[i]):
                 i += 1; external = True
     return None
