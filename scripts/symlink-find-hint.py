@@ -642,6 +642,10 @@ def seg_status(seg, lead_redir, cwd, lone):
     if i is None:
         return False, False, False
     name = os.path.basename(words[i])
+    if name in ("exit", "cd") and "nohup" in words[:i]:
+        okv = False
+        if neg % 2: okv = True
+        return True, okv, False
     if name in ("true", ":"):
         okv = True
         if neg % 2: okv = False
@@ -671,7 +675,7 @@ def seg_status(seg, lead_redir, cwd, lone):
 def check(cmd, cwd=""):
     cmd = re.sub(r"^\s*rtk\s+(proxy\s+)?", "", cmd)
     stack, sep = [], ""
-    dstack = []; gstack = []
+    dstack = []; gstack = []; bstack = []
     prev_sep, prev_det, prev_ok, dead = "", False, False, False
     prev_skip = False; grp_sc = False; grp_pend = 0
     snap = (False, False)
@@ -693,6 +697,16 @@ def check(cmd, cwd=""):
                     dead = dstack.pop()
                 if gstack:
                     grp_sc = gstack.pop()
+        bw = raw
+        while bw and bw[0] in CONTROL_NOBRACE:
+            bw = bw[1:]
+        if bw and bw[0] == "{":
+            bstack.append((dead, prev_det, prev_ok, prev_sep))
+        if bw and bw[0] == "}" and bstack:
+            snap_d, snap_pd, snap_po, snap_ps = bstack.pop()
+            piped = any(("|" in s.replace("||", "")) or ("&" in s.replace("&&", "")) for s in (sep, nxt))
+            if piped:
+                dead, prev_det, prev_ok, prev_sep = snap_d, snap_pd, snap_po, snap_ps
         if grp_pend:
             grp_sc = True
             grp_pend = 0
