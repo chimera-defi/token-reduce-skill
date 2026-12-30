@@ -539,7 +539,7 @@ def find_hint(seg, i, cwd):
     if follows:
         return None
     start = j
-    while j < len(seg) and not seg[j].startswith("-") and seg[j] not in ("(", "!"):
+    while j < len(seg) and (seg[j] == "-" or not seg[j].startswith("-")) and seg[j] not in ("(", "!"):
         j += 1
     end = j
     while j < len(seg):
