@@ -740,7 +740,9 @@ def seg_status(seg, lead_redir, cwd, lone):
         if neg % 2: okv = not okv
         return True, okv, False
     return False, False, False
-def check(cmd, cwd=""):
+def check(cmd, cwd="", depth=0):
+    if depth > 32:
+        return None
     cmd = re.sub(r"^\s*rtk\s+(proxy\s+)?", "", cmd)
     stack, sep = [], ""
     dstack = []; gstack = []; bstack = []
@@ -879,16 +881,25 @@ def check(cmd, cwd=""):
         if i is not None and os.path.basename(seg[i]) in SHELLS:
             script = shell_c_command(seg, i)
             if script is not None:
-                inner = check(script.translate(LIT_UNMASK), cwd)
+                inner = check(script.translate(LIT_UNMASK), cwd, depth + 1)
                 if inner:
                     return inner
         if i is None or os.path.basename(seg[i]) != "find":
             if i is not None and os.path.basename(seg[i]) == "eval":
-                inner = check(" ".join(seg[i + 1:]).translate(LIT_UNMASK), cwd)
+                rest = seg[i + 1:]
+                while rest and os.path.basename(rest[0]) == "eval":
+                    rest = rest[1:]
+                inner = check(" ".join(rest).translate(LIT_UNMASK), cwd, depth + 1)
                 if inner:
                     return inner
             if i is not None and os.path.basename(seg[i]) in ("-c", "--command") and "flock" in seg[:i]:
-                inner = check(" ".join(seg[i + 1:]).translate(LIT_UNMASK), cwd)
+                rest = seg[i + 1:]
+                while rest:
+                    k = command_start(rest, False)
+                    if k is None or os.path.basename(rest[k]) not in ("-c", "--command") or "flock" not in rest[:k]:
+                        break
+                    rest = rest[k + 1:]
+                inner = check(" ".join(rest).translate(LIT_UNMASK), cwd, depth + 1)
                 if inner:
                     return inner
             continue
