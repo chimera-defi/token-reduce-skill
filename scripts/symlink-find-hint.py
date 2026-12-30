@@ -290,7 +290,9 @@ def segments(cmd):
         else:
             seg.append(t.translate(UNMASK))
     yield seg, ""
-LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "timeout", "nohup")
+LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "timeout", "nohup",
+        "exec", "stdbuf", "setsid", "taskset", "ionice", "strace", "ltrace", "watch", "unshare",
+        "prlimit", "flock")
 CONTROL = ("if", "then", "elif", "else", "while", "until", "do", "{", "!", "coproc")
 def function_name(t):
     return t not in CONTROL and re.match(r"^[^\s;&|()<>{}]+$", t) is not None
@@ -490,9 +492,49 @@ def skip_xargs(seg, i):
             return None
         break
     return i
+def skip_exec(seg, i):
+    i += 1
+    while i < len(seg):
+        t = seg[i]
+        if t == "--":
+            i += 1; break
+        if t == "-" or not t.startswith("-"):
+            break
+        if t == "-a":
+            i += 2; continue
+        i += 1
+    return i
+def skip_flock(seg, i):
+    i = skip_value_flags(seg, i, set())
+    if i < len(seg):
+        i += 1  # the locked file or directory precedes the command
+    return i
+def skip_value_flags(seg, i, value):
+    i += 1
+    while i < len(seg):
+        t = seg[i]
+        if t == "--":
+            i += 1; break
+        if t == "-" or not t.startswith("-"):
+            break
+        base = t.split("=", 1)[0]
+        if base in value and "=" not in t:
+            i += 2; continue
+        i += 1
+    return i
 SKIP = {"command": skip_command_wrapper, "env": skip_env, "sudo": skip_sudo,
         "timeout": skip_timeout, "nice": skip_nice, "time": skip_time, "xargs": skip_xargs,
-        "nohup": skip_nohup}
+        "nohup": skip_nohup, "exec": skip_exec,
+        "stdbuf": lambda s, i: skip_value_flags(s, i, {"-o", "-e", "-i", "--output", "--error", "--input"}),
+        "setsid": lambda s, i: skip_value_flags(s, i, set()),
+        "taskset": lambda s, i: skip_value_flags(s, i, {"-c", "-p", "-a"}),
+        "ionice": lambda s, i: skip_value_flags(s, i, {"-c", "-n", "-p"}),
+        "strace": lambda s, i: skip_value_flags(s, i, {"-o", "-e", "-p", "-I", "-D", "-r"}),
+        "ltrace": lambda s, i: skip_value_flags(s, i, {"-o", "-e", "-p", "-l", "-L"}),
+        "watch": lambda s, i: skip_value_flags(s, i, {"-n", "-d", "-p", "--interval", "--differences"}),
+        "unshare": lambda s, i: skip_value_flags(s, i, {"--mount-proc", "--pid", "--fork"}),
+        "prlimit": lambda s, i: skip_value_flags(s, i, set()),
+        "flock": skip_flock}
 def command_start(seg, lead_redir):
     i = 0
     while i < len(seg) and assignment(seg[i]):
@@ -517,7 +559,7 @@ def command_start(seg, lead_redir):
             while i < len(seg) and assignment(seg[i]):
                 i += 1; external = True
     return None
-SHELLS = ("bash", "sh", "zsh", "dash")
+SHELLS = ("bash", "sh", "zsh", "dash", "script")
 def shell_c_command(seg, i):
     has_c, j, short = False, i + 1, False
     dash = os.path.basename(seg[i]) == "dash"
@@ -641,7 +683,13 @@ def seg_status(seg, lead_redir, cwd, lone):
     i = command_start(words, lead_redir)
     if i is None:
         return False, False, False
+    execd = (i < len(words) and words[i] == "exec") or (i > 0 and words[i - 1] == "exec")
     name = os.path.basename(words[i])
+    pre = words[:i - 1] if i > 0 and words[i - 1] == "exec" else words[:i]
+    if execd and not lone and all(t == "command" or t == "time" or assignment(t) for t in pre):
+        okv = True
+        if neg % 2: okv = False
+        return True, okv, True
     if name in ("exit", "cd") and "nohup" in words[:i]:
         okv = False
         if neg % 2: okv = True
@@ -815,6 +863,10 @@ def check(cmd, cwd=""):
                 if inner:
                     return inner
         if i is None or os.path.basename(seg[i]) != "find":
+            if i is not None and os.path.basename(seg[i]) == "eval":
+                inner = check(" ".join(seg[i + 1:]).translate(LIT_UNMASK), cwd)
+                if inner:
+                    return inner
             continue
         hint = find_hint(seg, i, cwd)
         if hint:
