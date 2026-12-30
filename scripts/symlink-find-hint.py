@@ -172,7 +172,7 @@ def strip_heredocs(cmd):
                 continue
             break
         if pending is not None and i >= len(lines):
-            out.append(pending)
+            out.append(pending); pending = None
             break
         pending = None
         if joined:
