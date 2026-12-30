@@ -149,30 +149,40 @@ def strip_heredocs(cmd):
     pending = snapshot = None
     for n, line in enumerate(lines):
         exact.setdefault(line, []).append(n); tabs.setdefault(line.lstrip("\t"), []).append(n)
+    consumed = []
     while i < len(lines):
         if pending is None:
+            consumed = []
             snapshot = (state[0], [f[:] for f in state[1]], state[2])
             line = lines[i]
         else:
             state[0], state[1], state[2] = snapshot[0], [f[:] for f in snapshot[1]], snapshot[2]
-            line = pending + lines[i]
+            line = pending + lines[i]; consumed.append(lines[i])
         end, spans = i, []
-        for start, stop, delim, dash in heredoc_openers(line, state):
+        openers = heredoc_openers(line, state)
+        closed = [False] * len(openers)
+        for n_, (start, stop, delim, dash) in enumerate(openers):
             closes = (tabs if dash else exact).get(delim, []); k = bisect.bisect_right(closes, end)
             if k < len(closes):
-                end = closes[k]; spans.append((start, stop)); continue
+                end = closes[k]; spans.append((start, stop)); closed[n_] = True; continue
             m, txt = end + 1, None
             while m < len(lines):
                 txt = lines[m]
                 while txt.endswith("\\") and (len(txt) - len(txt.rstrip("\\"))) % 2 == 1 and m + 1 < len(lines):
                     txt = txt[:-1] + lines[m + 1]; m += 1
                 if (txt.lstrip("\t") if dash else txt) == delim and m > i:
-                    end = m; spans.append((start, stop)); break
+                    end = m; spans.append((start, stop)); closed[n_] = True; break
                 m += 1
         trailing = len(line) - len(line.rstrip("\\"))
         if trailing % 2 and state[0] not in ("'", ANSI) and not state[2]:
             pending = line[:-1]; i += 1; continue
         pending = None
+        if not spans and any(op[2] in consumed for op, cl in zip(openers, closed) if not cl):
+            delim2, dash2 = next((op[2], op[3]) for op, cl in zip(openers, closed) if not cl and op[2] in consumed)
+            m = i + 1
+            while m < len(lines) and not ((lines[m].lstrip("\t") if dash2 else lines[m]) == delim2):
+                m += 1
+            end = m if m < len(lines) else len(lines) - 1
         if spans:
             parts, prev = [], 0
             for start, stop in spans:
@@ -487,8 +497,6 @@ def shell_c_command(seg, i):
     while j < len(seg):
         t = seg[j]
         if t == "--":
-            if dash:
-                return None
             j += 1; break
         if t in ("-", "+"):
             break
