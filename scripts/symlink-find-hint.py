@@ -160,7 +160,15 @@ def strip_heredocs(cmd):
         for start, stop, delim, dash in heredoc_openers(line, state):
             closes = (tabs if dash else exact).get(delim, []); k = bisect.bisect_right(closes, end)
             if k < len(closes):
-                end = closes[k]; spans.append((start, stop))
+                end = closes[k]; spans.append((start, stop)); continue
+            m, txt = end + 1, None
+            while m < len(lines):
+                txt = lines[m]
+                while txt.endswith("\\") and (len(txt) - len(txt.rstrip("\\"))) % 2 == 1 and m + 1 < len(lines):
+                    txt = txt[:-1] + lines[m + 1]; m += 1
+                if (txt.lstrip("\t") if dash else txt) == delim and m > i:
+                    end = m; spans.append((start, stop)); break
+                m += 1
         trailing = len(line) - len(line.rstrip("\\"))
         if trailing % 2 and state[0] not in ("'", ANSI) and not state[2]:
             pending = line[:-1]; i += 1; continue
