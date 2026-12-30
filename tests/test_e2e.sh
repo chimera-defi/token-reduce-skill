@@ -255,6 +255,7 @@ chk "hook sudo bundled options reaching find hint" bash -c '[[ $1 == *additional
 chk "hook wrapper -H/-L before find still hint" bash -c '[[ $1 == *additionalContext* && $2 == *additionalContext* && -z $3 ]]' _ "$(bash_in 'sudo -H find ~/linkdir')" "$(bash_in 'xargs -L 1 find ~/linkdir')" "$(bash_in 'sudo -H find -L ~/linkdir')"
 chk "hook sudo attached value with e letter reaches find" grep -q additionalContext <<<"$(bash_in "sudo -gdev find $H/linkdir -name x")"
 chk "hook sudo missing option argument still hints a later find" grep -q additionalContext <<<"$(bash_in "sudo -u; find $H/linkdir -name x")"
+chk "hook exec replaces the shell but still hints its own find" bash -c '[[ -z $1 && $2 == *additionalContext* ]]' _ "$(bash_in "exec cat x; find $H/linkdir")" "$(bash_in "exec find $H/linkdir")"
 chk "hook sudo -Ve still silent (version mode)" test -z "$(bash_in "sudo -Ve find $H/linkdir")"
 chk "hook builtin cd then relative find hints" grep -q additionalContext <<<"$(bash_in "builtin cd $H && find linkdir -name x")"
 chk "hook builtin -- cd then relative find hints" grep -q additionalContext <<<"$(bash_in "builtin -- cd $H && find linkdir -name x")"
