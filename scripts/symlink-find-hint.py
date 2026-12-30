@@ -292,7 +292,7 @@ def segments(cmd):
     yield seg, ""
 LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "timeout", "nohup",
         "exec", "stdbuf", "setsid", "taskset", "ionice", "strace", "ltrace", "watch", "unshare",
-        "prlimit", "flock")
+        "prlimit", "flock", "builtin")
 CONTROL = ("if", "then", "elif", "else", "while", "until", "do", "{", "!", "coproc")
 def function_name(t):
     return t not in CONTROL and re.match(r"^[^\s;&|()<>{}]+$", t) is not None
@@ -504,8 +504,13 @@ def skip_exec(seg, i):
             i += 2; continue
         i += 1
     return i
+def skip_builtin(seg, i):
+    i += 1
+    if i < len(seg) and seg[i] == "--":
+        i += 1
+    return i
 def skip_flock(seg, i):
-    i = skip_value_flags(seg, i, set())
+    i = skip_value_flags(seg, i, {"-w", "--timeout", "-E", "--conflict-exit-code", "-c", "--command"})
     if i < len(seg):
         i += 1  # the locked file or directory precedes the command
     return i
@@ -520,6 +525,17 @@ def skip_value_flags(seg, i, value):
         base = t.split("=", 1)[0]
         if base in value and "=" not in t:
             i += 2; continue
+        if not t.startswith("--") and "=" not in t and len(t) > 1:
+            body = t[1:]
+            for k, ch in enumerate(body):
+                if "-" + ch not in value:
+                    continue
+                if k == len(body) - 1:
+                    i += 2; break
+                i += 1; break
+            else:
+                i += 1
+            continue
         i += 1
     return i
 SKIP = {"command": skip_command_wrapper, "env": skip_env, "sudo": skip_sudo,
@@ -527,14 +543,15 @@ SKIP = {"command": skip_command_wrapper, "env": skip_env, "sudo": skip_sudo,
         "nohup": skip_nohup, "exec": skip_exec,
         "stdbuf": lambda s, i: skip_value_flags(s, i, {"-o", "-e", "-i", "--output", "--error", "--input"}),
         "setsid": lambda s, i: skip_value_flags(s, i, set()),
-        "taskset": lambda s, i: skip_value_flags(s, i, {"-c", "-p", "-a"}),
-        "ionice": lambda s, i: skip_value_flags(s, i, {"-c", "-n", "-p"}),
-        "strace": lambda s, i: skip_value_flags(s, i, {"-o", "-e", "-p", "-I", "-D", "-r"}),
+        "taskset": lambda s, i: skip_value_flags(s, i, {"-c", "-p", "--cpu-list", "--pid"}),
+        "ionice": lambda s, i: skip_value_flags(s, i, {"-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid", "--pgid", "--uid"}),
+        "strace": lambda s, i: skip_value_flags(s, i, {"-o", "-e", "-p", "-I", "-a", "--output", "--error", "--attach", "--columns", "--interruptible"}),
         "ltrace": lambda s, i: skip_value_flags(s, i, {"-o", "-e", "-p", "-l", "-L"}),
-        "watch": lambda s, i: skip_value_flags(s, i, {"-n", "-d", "-p", "--interval", "--differences"}),
-        "unshare": lambda s, i: skip_value_flags(s, i, {"--mount-proc", "--pid", "--fork"}),
-        "prlimit": lambda s, i: skip_value_flags(s, i, set()),
-        "flock": skip_flock}
+        "watch": lambda s, i: skip_value_flags(s, i, {"-n", "-q", "--interval", "--equexit"}),
+        "unshare": lambda s, i: skip_value_flags(s, i, {"-R", "-w", "-S", "-G", "--root", "--wd", "--setuid", "--setgid"}),
+        "prlimit": lambda s, i: skip_value_flags(s, i, {"-p", "-o", "--pid", "--output"}),
+        "flock": skip_flock, "builtin": skip_builtin}
+FORK = {t for t in LEAD if t not in ("command", "time", "exec", "builtin")}
 def command_start(seg, lead_redir):
     i = 0
     while i < len(seg) and assignment(seg[i]):
@@ -683,10 +700,11 @@ def seg_status(seg, lead_redir, cwd, lone):
     i = command_start(words, lead_redir)
     if i is None:
         return False, False, False
-    execd = (i < len(words) and words[i] == "exec") or (i > 0 and words[i - 1] == "exec")
     name = os.path.basename(words[i])
-    pre = words[:i - 1] if i > 0 and words[i - 1] == "exec" else words[:i]
-    if execd and not lone and all(t == "command" or t == "time" or assignment(t) for t in pre):
+    chain = words[:i]
+    e = next((k for k, t in enumerate(chain) if t == "exec" and (k == 0 or not chain[k - 1].startswith("-") or chain[k - 1] == "--")), None)
+    fork = e is not None and any(os.path.basename(t) in FORK for t in chain[:e])
+    if e is not None and not fork and not lone:
         okv = True
         if neg % 2: okv = False
         return True, okv, True
@@ -864,6 +882,10 @@ def check(cmd, cwd=""):
                     return inner
         if i is None or os.path.basename(seg[i]) != "find":
             if i is not None and os.path.basename(seg[i]) == "eval":
+                inner = check(" ".join(seg[i + 1:]).translate(LIT_UNMASK), cwd)
+                if inner:
+                    return inner
+            if i is not None and os.path.basename(seg[i]) in ("-c", "--command") and "flock" in seg[:i]:
                 inner = check(" ".join(seg[i + 1:]).translate(LIT_UNMASK), cwd)
                 if inner:
                     return inner
