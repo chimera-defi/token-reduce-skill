@@ -617,7 +617,11 @@ def seg_status(seg, lead_redir, cwd, lone):
     if name == "false":
         return True, False, False
     if name == "exit":
-        return True, False, True
+        rest = words[i + 1:]
+        ops = [t for t in rest if t != "--" and not (t.startswith("-") and t != "-" and len(t) > 1)]
+        ops = [t for t in ops if t != "-"]
+        ok = not ops or ops[0] in ("0", "true")
+        return True, ok, True
     if name == "cd" and not lone:
         rest = words[i + 1:]
         ops = [t for t in rest if t != "--" and not (t.startswith("-") and t != "-" and len(t) > 1)]
@@ -630,24 +634,50 @@ def seg_status(seg, lead_redir, cwd, lone):
 def check(cmd, cwd=""):
     cmd = re.sub(r"^\s*rtk\s+(proxy\s+)?", "", cmd)
     stack, sep = [], ""
+    dstack = []; gstack = []
     prev_sep, prev_det, prev_ok, dead = "", False, False, False
+    prev_skip = False; grp_sc = False
+    snap = (False, False)
     fn, fn_pending = None, False
     for seg, nxt in segments(cmd):
         lead_redir = leading_redir(seg)
         seg = strip_leading_redirs(seg); raw = seg
         for ch in sep:
             if ch == "(":
-                stack.append(cwd)
+                stack.append(cwd); dstack.append(dead); gstack.append(grp_sc)
             elif ch == ")" and stack:
                 cwd = stack.pop()
+                if dstack:
+                    dead = dstack.pop()
+                if gstack:
+                    grp_sc = gstack.pop()
+            elif ch == ")":
+                if dstack:
+                    dead = dstack.pop()
+                if gstack:
+                    grp_sc = gstack.pop()
         lone = "|" in sep.replace("||", "") or re.search("[|&]", nxt.replace("||", "").replace("&&", ""))
-        prev_sep = sep
+        if not prev_skip:
+            prev_sep = sep
+        prev_skip = False
         sep = nxt; lead = lead_words(raw); opened_inline = False
+        if grp_sc:
+            continue
+        if not raw and nxt and all(c == "(" for c in nxt):
+            sc = dead or (prev_det and ((prev_sep == "&&" and not prev_ok) or (prev_sep == "||" and prev_ok)))
+            if sc:
+                grp_sc = True
+            prev_skip = True
+            continue
         st_det, st_ok, st_dead = seg_status(raw, lead_redir, cwd, lone)
         if dead or (prev_det and ((prev_sep == "&&" and not prev_ok) or (prev_sep == "||" and prev_ok))):
             continue
         if fn is None and not fn_pending:
+            if not raw and ")" in prev_sep:
+                snap = (prev_det, prev_ok)
             prev_det, prev_ok = st_det, st_ok
+            if not raw and ")" in prev_sep:
+                prev_det, prev_ok = snap
             if st_dead:
                 dead = True
         if fn_pending:
