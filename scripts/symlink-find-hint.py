@@ -290,7 +290,7 @@ def segments(cmd):
         else:
             seg.append(t.translate(UNMASK))
     yield seg, ""
-LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "timeout")
+LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "timeout", "nohup")
 CONTROL = ("if", "then", "elif", "else", "while", "until", "do", "{", "!", "coproc")
 def function_name(t):
     return t not in CONTROL and re.match(r"^[^\s;&|()<>{}]+$", t) is not None
@@ -468,6 +468,11 @@ def skip_time(seg, i, external=False):
         if i < len(seg) and seg[i] == flag:
             i += 1
     return i
+def skip_nohup(seg, i):
+    i += 1
+    if i < len(seg) and seg[i] == "--":
+        i += 1
+    return i
 def skip_xargs(seg, i):
     i += 1; one = ("-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter",
            "--max-lines", "--max-args", "--max-procs", "--max-chars", "--process-slot-var")
@@ -486,7 +491,8 @@ def skip_xargs(seg, i):
         break
     return i
 SKIP = {"command": skip_command_wrapper, "env": skip_env, "sudo": skip_sudo,
-        "timeout": skip_timeout, "nice": skip_nice, "time": skip_time, "xargs": skip_xargs}
+        "timeout": skip_timeout, "nice": skip_nice, "time": skip_time, "xargs": skip_xargs,
+        "nohup": skip_nohup}
 def command_start(seg, lead_redir):
     i = 0
     while i < len(seg) and assignment(seg[i]):
