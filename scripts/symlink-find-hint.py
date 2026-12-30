@@ -146,15 +146,25 @@ def heredoc_openers(line, state):
     return spans
 def strip_heredocs(cmd):
     lines, exact, tabs, out, i, state = cmd.split("\n"), {}, {}, [], 0, [None, [], False]
-    pending = None
+    pending = snapshot = None
     for n, line in enumerate(lines):
         exact.setdefault(line, []).append(n); tabs.setdefault(line.lstrip("\t"), []).append(n)
     while i < len(lines):
-        line, end, spans = lines[i], i, []
+        if pending is None:
+            snapshot = (state[0], [f[:] for f in state[1]], state[2])
+            line = lines[i]
+        else:
+            state[0], state[1], state[2] = snapshot[0], [f[:] for f in snapshot[1]], snapshot[2]
+            line = pending + lines[i]
+        end, spans = i, []
         for start, stop, delim, dash in heredoc_openers(line, state):
             closes = (tabs if dash else exact).get(delim, []); k = bisect.bisect_right(closes, end)
             if k < len(closes):
                 end = closes[k]; spans.append((start, stop))
+        trailing = len(line) - len(line.rstrip("\\"))
+        if trailing % 2 and state[0] not in ("'", ANSI) and not state[2]:
+            pending = line[:-1]; i += 1; continue
+        pending = None
         if spans:
             parts, prev = [], 0
             for start, stop in spans:
@@ -162,14 +172,7 @@ def strip_heredocs(cmd):
             parts.append(line[prev:]); piece = "".join(parts)
         else:
             piece = line
-        if pending is not None:
-            piece = pending + piece; pending = None
-        trailing = len(line) - len(line.rstrip("\\"))
-        if (trailing % 2 and state[0] not in ("'", ANSI) and not state[2]
-                and piece.endswith("\\")):
-            pending = piece[:-1]
-        else:
-            out.append(piece)
+        out.append(piece)
         i = end + 1
     if pending is not None:
         out.append(pending)
