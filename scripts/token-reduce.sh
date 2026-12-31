@@ -328,6 +328,6 @@ fi
 printf '%s\n' "$list"
 if [[ $verb == snippet ]]; then
   echo
-  head -n 40 -- "$tmp"
+  cat -- "$tmp"
 fi
 exit 0
