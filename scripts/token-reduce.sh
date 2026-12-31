@@ -235,7 +235,7 @@ warn_filter='BEGIN{RS="\n"}
   END {if(buf!="") printf "%s",buf}'
 merge_st() { local r="$1"; [[ $r -le 1 || $st -eq 124 ]] || st=$r; }
 scan_paths() {  # rank file paths by how many query words they contain; returns rg's status
-  timeout 20 rg --no-config --files "${hf[@]}" -g '!artifacts/token-reduction/**' $nullopt 2>/dev/null \
+  timeout 20 rg --no-config --no-ignore --files "${hf[@]}" -g '!artifacts/token-reduction/**' $nullopt 2>/dev/null \
     | "$awkbin" -v nul="$nul" "$esc_awk"'
         BEGIN {
           cnt=0; while ((getline l < "/dev/fd/3") > 0) { q = cnt++ ? q "\n" l : l }
@@ -260,7 +260,7 @@ if [[ $verb == paths ]]; then
   while (( pcount < top )) && IFS= read -r _; do pcount=$((pcount + 1)); done < "$tmp"
   if (( pcount < top )); then
     if [[ $nul == 1 ]]; then
-      timeout 20 rg --no-config -c --null -i -F --no-messages "${hf[@]}" "${cx[@]}" "${pat[@]}" . 2>/dev/null </dev/null \
+      timeout 20 rg --no-config --no-ignore -c --null -i -F --no-messages "${hf[@]}" "${cx[@]}" "${pat[@]}" . 2>/dev/null </dev/null \
         | "$awkbin" "$warn_filter" \
         | "$awkbin" "$esc_awk"' BEGIN{RS="\0"}
           NR==1 {p=$0; next}
@@ -269,7 +269,7 @@ if [[ $verb == paths ]]; then
            printf "C\t%s\t%s\n", substr($0,1,i-1), esc(s)
            p=substr($0,i+1)}' >> "$tmp"
     else
-      timeout 20 rg --no-config -c -i -F --no-messages "${hf[@]}" "${cx[@]}" "${pat[@]}" . 2>/dev/null </dev/null \
+      timeout 20 rg --no-config --no-ignore -c -i -F --no-messages "${hf[@]}" "${cx[@]}" "${pat[@]}" . 2>/dev/null </dev/null \
         | "$awkbin" "$esc_awk"' {if(match($0, /:[0-9]+$/)) {
             s=substr($0,1,RSTART-1); if(substr(s,1,2)=="./") s=substr(s,3)
             printf "C\t%s\t%s\n", substr($0,RSTART+1), esc(s)} }' >> "$tmp"
@@ -287,7 +287,7 @@ else
       scan_paths; merge_st "$?"
       # one rg pass feeds both the per-file counts and the printed hits;
       # keep only the first 40 hit lines so a common query cannot fill /tmp
-      rgcmd=(timeout 20 rg --no-config -n --null -i -F --no-messages --max-columns 200 "${hf[@]}" "${cx[@]}" "${pat[@]}" .)
+      rgcmd=(timeout 20 rg --no-config --no-ignore -n --null -i -F --no-messages --max-columns 200 "${hf[@]}" "${cx[@]}" "${pat[@]}" .)
       if [[ $nul == 1 ]]; then
         "${rgcmd[@]}" 2>/dev/null </dev/null \
           | "$awkbin" "$warn_filter" \
