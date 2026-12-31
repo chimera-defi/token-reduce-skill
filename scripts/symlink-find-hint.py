@@ -745,10 +745,19 @@ def seg_status(seg, lead_redir, cwd, lone):
         if neg % 2: ok = not ok
         return True, ok, True
     if name == "cd" and not lone:
-        rest = words[i + 1:]
+        rest, skip_next = [], False
+        for t in words[i + 1:]:
+            if skip_next:
+                skip_next = False
+                continue
+            if re.match(r"^[0-9]*[<>]", t):
+                if re.fullmatch(r"[0-9]*[<>]+", t):
+                    skip_next = True
+                continue
+            rest.append(t)
         ops = [t for t in rest if t != "--" and not (t.startswith("-") and t != "-" and len(t) > 1)]
         ops = [t for t in ops if t != "-"]
-        if len(ops) > 1 or "-" in [t for t in rest]:
+        if len(ops) > 1 or "-" in rest:
             return False, False, False
         cwd2 = cd_cwd(words[i:], cwd, lone)
         okv = os.path.isdir(cwd2)
