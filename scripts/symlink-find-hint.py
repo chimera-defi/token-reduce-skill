@@ -488,7 +488,7 @@ def skip_xargs(seg, i):
             i += 2; continue
         if t in noarg or any(t.startswith(x + "=") for x in one):
             i += 1; continue
-        if t.startswith("-") and not t.startswith("--"):
+        if t.startswith("-") and len(t) > 1 and not t.startswith("--"):
             body = t[1:]
             advance = 1
             for k, ch in enumerate(body):
