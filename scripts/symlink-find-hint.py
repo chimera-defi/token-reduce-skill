@@ -486,8 +486,19 @@ def skip_xargs(seg, i):
             return i + 1
         if t in one:
             i += 2; continue
-        if t in noarg or re.match(r"^-[adEILnPs].", t) or any(t.startswith(x + "=") for x in one):
+        if t in noarg or any(t.startswith(x + "=") for x in one):
             i += 1; continue
+        if t.startswith("-") and len(t) > 1 and not t.startswith("--"):
+            body = t[1:]
+            advance = 1
+            for k, ch in enumerate(body):
+                if ch in "adEILnPs":
+                    if k == len(body) - 1:
+                        advance = 2
+                    break
+                if ch not in "0oprtxei":
+                    return None
+            i += advance; continue
         if t.startswith("-"):
             return None
         break
