@@ -2,6 +2,8 @@
 
 Small helpers that keep agents from scanning whole repos to find one file.
 
+Write-up: [Where our AI tokens went](https://chimericlabs.xyz/research/token-usage/)
+
 | Piece | What it does |
 |---|---|
 | `scripts/token-reduce.sh` | `paths` / `snippet`: ranked candidate files for a few query words (rg only) |
