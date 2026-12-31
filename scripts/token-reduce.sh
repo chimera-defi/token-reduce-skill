@@ -199,7 +199,7 @@ for h in "${HOME:-}" "$passwd_home"; do
 done
 [[ $inhome == 1 ]] && hf+=(--iglob '!*holdout*')
 cx=(--max-filesize 1M -g '!artifacts/token-reduction/**' -g '!*.{jsonl,ndjson,log,csv,tsv}')
-ig=(-g '!vendor/**' -g '!build/**' -g '!node_modules/**' -g '!dist/**' -g '!target/**' -g '!.env*' -g '!*.env')
+ig=(-g '!**/vendor/**' -g '!**/build/**' -g '!**/node_modules/**' -g '!**/dist/**' -g '!**/target/**' -g '!.env*' -g '!*.env')
 pf=""; tmp="$(mktemp)" || { echo 'token-reduce: could not create a temp file' >&2; exit 1; }
 trap 'rm -f -- "$tmp" ${pf:+"$pf"}' EXIT
 patterns=("${words[@]}")
