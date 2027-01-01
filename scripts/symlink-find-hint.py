@@ -736,6 +736,90 @@ def cd_cwd(seg, cwd, lone):
             else:
                 cwd = os.path.normpath(cwd)
     return cwd
+def redir_fails(op, target, cwd):
+    t = expand(target.translate(LIT_UNMASK))
+    if "$" in t or SUB in t or not t:
+        return True
+    p = os.path.join(cwd, t) if not os.path.isabs(t) else t
+    p = os.path.normpath(p)
+    if "<" in op and ">" not in op:
+        return not (os.path.isfile(p) and os.access(p, os.R_OK))
+    if ">" in op:
+        d = os.path.dirname(p) or "."
+        if os.path.isdir(p) or not os.path.isdir(d) or not os.access(d, os.W_OK):
+            return True
+        if os.path.exists(p) and not os.access(p, os.W_OK):
+            return True
+        return False
+    return True
+def safe_target(t):
+    return t in ("/dev/null", "/dev/full", "/dev/zero") or re.fullmatch(r"&?[0-9-]+", t) is not None
+def lead_redir_pairs(seg):
+    out, i, skip, lastop = [], 0, False, ">"
+    while i < len(seg) and seg[i] in CONTROL:
+        i += 1
+    while i < len(seg):
+        t = seg[i]
+        if skip:
+            skip = False
+            if t and not safe_target(t):
+                out.append((lastop, t))
+            i += 1; continue
+        if assignment(t):
+            i += 1; continue
+        m = re.match(r"^[0-9]*[<>]+", t)
+        if m:
+            if m.end() == len(t):
+                skip = True; lastop = m.group(0)
+            else:
+                out.append((m.group(0), t[m.end():]))
+            i += 1; continue
+        m2 = REDIR.match(t)
+        if m2:
+            rest_t = t[m2.end():]
+            op = m2.group(0)
+            if rest_t:
+                if op in (">&", "<&") and re.fullmatch(r"[0-9-]+|&[0-9-]*", rest_t):
+                    pass
+                else:
+                    out.append((op, rest_t))
+            else:
+                skip = True; lastop = op
+            i += 1; continue
+        break
+    return out
+def cd_redir_can_fail(words, mid, lead_seg, cwd):
+    pairs, skip_next, heredoc_next, lastop = [], False, False, ">"
+    def scan(toks):
+        nonlocal skip_next, heredoc_next, lastop
+        for t in toks:
+            if skip_next:
+                skip_next = False
+                if t and not safe_target(t) and not heredoc_next:
+                    pairs.append((lastop, t))
+                heredoc_next = False
+                continue
+            m = re.match(r"^[0-9]*[<>]+", t)
+            if m:
+                op = m.group(0)
+                if "<<" in op:
+                    if m.end() == len(t):
+                        skip_next = True; heredoc_next = True
+                    continue
+                if m.end() == len(t):
+                    skip_next = True; lastop = op
+                else:
+                    rest = t[m.end():]
+                    if rest and not safe_target(rest):
+                        pairs.append((op, rest))
+                continue
+    scan(words[1:])
+    skip_next = heredoc_next = False; lastop = ">"
+    scan(mid)
+    for op, rest in lead_redir_pairs(lead_seg):
+        if rest and not safe_target(rest) and "<<" not in op:
+            pairs.append((op, rest))
+    return any(redir_fails(op, tgt, cwd) for op, tgt in pairs)
 def seg_status(seg, lead_redir, cwd, lone, lead_tg=()):
     words = [w for w in seg]
     neg = 0
@@ -938,9 +1022,10 @@ def check(cmd, cwd="", depth=0):
             else:
                 break
         if m is not None and seg[m:m + 1] == ["cd"]:
-            new = cd_cwd(seg[m:], cwd, lone)
-            if os.path.isdir(new) or new == cwd:
-                cwd = new
+            if not cd_redir_can_fail(seg[m:], seg[:m], pre_seg, cwd):
+                new = cd_cwd(seg[m:], cwd, lone)
+                if os.path.isdir(new) or new == cwd:
+                    cwd = new
             continue
         i = command_start(seg, lead_redir)
         if i is not None and os.path.basename(seg[i]) in SHELLS:
