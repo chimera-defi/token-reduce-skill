@@ -347,6 +347,37 @@ def leading_redir(seg):
             i += 1; continue
         return REDIR.match(seg[i]) is not None
     return False
+def lead_redir_targets(seg):
+    out, i, skip = [], 0, False
+    while i < len(seg) and seg[i] in CONTROL:
+        i += 1
+    while i < len(seg):
+        t = seg[i]
+        if skip:
+            skip = False; out.append(t); i += 1; continue
+        if assignment(t):
+            i += 1; continue
+        m = re.match(r"^[0-9]*[<>]+", t)
+        if m:
+            if m.end() == len(t):
+                skip = True
+            else:
+                out.append(t[m.end():])
+            i += 1; continue
+        m2 = REDIR.match(t)
+        if m2:
+            rest_t = t[m2.end():]
+            op = m2.group(0)
+            if rest_t:
+                if op in (">&", "<&") and re.fullmatch(r"[0-9-]+|&[0-9-]*", rest_t):
+                    pass
+                else:
+                    out.append(rest_t)
+            else:
+                skip = True
+            i += 1; continue
+        break
+    return out
 def skip_command_wrapper(seg, i):
     i += 1
     while i < len(seg) and seg[i].startswith("-") and seg[i] != "-":
@@ -703,7 +734,7 @@ def cd_cwd(seg, cwd, lone):
             else:
                 cwd = os.path.normpath(cwd)
     return cwd
-def seg_status(seg, lead_redir, cwd, lone):
+def seg_status(seg, lead_redir, cwd, lone, lead_tg=()):
     words = [w for w in seg]
     neg = 0
     while words and words[0] == "!":
@@ -766,7 +797,7 @@ def seg_status(seg, lead_redir, cwd, lone):
         cwd2 = cd_cwd(words[i:], cwd, lone)
         okv = os.path.isdir(cwd2)
         # a redirection to a file can fail and fail the cd with it
-        if okv and any(t != "/dev/null" and not re.fullmatch(r"&[0-9-]", t) for t in targets):
+        if okv and any(t not in ("/dev/null", "/dev/full", "/dev/zero") and not re.fullmatch(r"&?[0-9-]+", t) for t in targets + list(lead_tg)):
             return False, False, False
         if neg % 2: okv = not okv
         return True, okv, False
@@ -783,6 +814,7 @@ def check(cmd, cwd="", depth=0):
     fn, fn_pending = None, False
     for seg, nxt in segments(cmd):
         lead_redir = leading_redir(seg)
+        pre_seg = seg
         seg = strip_leading_redirs(seg); raw = seg
         for ch in sep:
             if ch == "(":
@@ -828,7 +860,7 @@ def check(cmd, cwd="", depth=0):
             grp_pend = 1 if sc else 0
             prev_skip = True
             continue
-        st_det, st_ok, st_dead = seg_status(raw, lead_redir, cwd, lone)
+        st_det, st_ok, st_dead = seg_status(raw, lead_redir, cwd, lone, lead_redir_targets(pre_seg))
         if dead or (prev_det and ((prev_sep == "&&" and not prev_ok) or (prev_sep == "||" and prev_ok))):
             if fn is None and not fn_pending:
                 fseg2 = lead
