@@ -186,11 +186,11 @@ for h in "${HOME:-}" "$passwd_home"; do
   b="$(cd -- "$h" 2>/dev/null && pwd -P)" || b="$(abs_norm "$h")"
   b="$(canon "$b")"
   [[ -n $b ]] || continue
-  [[ $root == "$b" || $root == "$b"/* ]] || continue
+  # holdout_chain is false outside its base; ~/workspace may resolve outside home, so check both
   holdout_chain "$b" && { refused=1; break; }
   bw="$(cd -- "$b/workspace" 2>/dev/null && pwd -P)" || bw=""
   [[ -n $bw ]] && bw="$(canon "$bw")"
-  [[ -n $bw && ( $root == "$bw" || $root == "$bw"/* ) ]] || continue
+  [[ -n $bw ]] || continue
   holdout_chain "$bw" && { refused=1; break; }
 done
 for p in ${protect[@]+"${protect[@]}"}; do
