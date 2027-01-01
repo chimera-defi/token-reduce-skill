@@ -216,9 +216,11 @@ inhome=0
 for h in "${HOME:-}" "$passwd_home"; do
   [[ -n $h ]] || continue
   b="$(cd -- "$h" 2>/dev/null && pwd -P)" || b="$(abs_norm "$h")"
+  b="$(canon "$b")"
   [[ -n $b ]] || continue
   [[ $root == "$b" || $root == "$b"/* ]] && inhome=1
   bw="$(cd -- "$b/workspace" 2>/dev/null && pwd -P)" || bw=""
+  [[ -n $bw ]] && bw="$(canon "$bw")"
   [[ -n $bw && ( $root == "$bw" || $root == "$bw"/* ) ]] && inhome=1
 done
 [[ $inhome == 1 ]] && hf+=(--iglob '!*holdout*')
