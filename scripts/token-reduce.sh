@@ -118,14 +118,15 @@ walk_symlinks() {
   return 1
 }
 home_has_symlink_bridge() {  # any symlink on a scanned path or its ancestors can resolve into the root
-  local base="$1" c d
+  local base="$1" c d p
   BVISITS=0
   for base in "$1" ${2:+"$2"}; do
     [[ -L $base || -L $base/workspace ]] && return 0
     for c in secrets agent-memory .config/crss .ssh .gnupg .aws .docker .kube .password-store .config/gcloud .config/gh .local/bin .bun/bin .foundry/bin .codex .claude .gemini .config; do
       d="$base/$c"
       while [[ $d == "$base"/* ]]; do [[ -L $d ]] && return 0; d="${d%/*}"; done
-      [[ -d $d && ! -L $d ]] && { walk_symlinks "$d" 0 && return 0; }
+      p="$base/$c"
+      [[ -d $p && ! -L $p ]] && { walk_symlinks "$p" 0 && return 0; }
     done
     for c in "$base"/*[hH][oO][lL][dD][oO][uU][tT]* "$base"/.*[hH][oO][lL][dD][oO][uU][tT]*; do
       [[ -L $c ]] && return 0
