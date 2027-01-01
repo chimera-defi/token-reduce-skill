@@ -179,6 +179,13 @@ chk "symlinked unenterable HOME still refuses a holdout root" bash -c '[[ $1 == 
 EW="$T/extws"; mkdir -p "$EW/home" "$EW/ext/proj/x-holdout/sub"; echo 'outside workspace marker' > "$EW/ext/proj/x-holdout/sub/n.md"; ln -s "$EW/ext" "$EW/home/workspace"
 out="$(cd "$R" && HOME="$EW/home" TOKEN_REDUCE_REPO_ROOT="$EW/ext/proj/x-holdout/sub" "$B/token-reduce-paths.sh" outside workspace marker 2>"$T/err"; echo "rc=$?")"
 chk "workspace outside home still refuses a deep holdout root" bash -c '[[ $1 == *"rc=2"* && $1 != *n.md* ]] && grep -q "not searching" "$2"' _ "$out" "$T/err"
+mkdir "$R/x-holdout"; echo 'holdoutsecretmarker' > "$R/x-holdout/n.md"
+out="$(cd "$R" && HOME="//${H#/}" "$B/token-reduce-paths.sh" holdoutsecretmarker 2>/dev/null)"
+chk "double-slash HOME still excludes holdout folders in a repo" bash -c '[[ $1 == *"No results found."* && $1 != *x-holdout* ]]' _ "$out"
+rm -rf "$R/x-holdout"
+HH="$T/hidhold"; mkdir -p "$HH/home" "$HH/ext/proj/.x-holdout/sub"; echo 'hidden holdout marker' > "$HH/ext/proj/.x-holdout/sub/n.md"; ln -s "$HH/ext/proj/.x-holdout" "$HH/home/.y-holdout"
+out="$(cd "$R" && HOME="$HH/home" TOKEN_REDUCE_REPO_ROOT="$HH/ext/proj/.x-holdout/sub" "$B/token-reduce-paths.sh" hidden holdout marker 2>"$T/err"; echo "rc=$?")"
+chk "hidden holdout symlink target is refused" bash -c '[[ $1 == *"rc=2"* && $1 != *n.md* ]] && grep -q "not searching" "$2"' _ "$out" "$T/err"
 LN="$T/locked"; mkdir "$LN"; chmod 000 "$LN"
 out="$(cd "$R" && HOME="$H" TOKEN_REDUCE_REPO_ROOT="$LN" "$B/token-reduce-snippet.sh" quokka 2>"$T/err")"; rc=$?
 chmod 700 "$LN"
