@@ -745,14 +745,18 @@ def seg_status(seg, lead_redir, cwd, lone):
         if neg % 2: ok = not ok
         return True, ok, True
     if name == "cd" and not lone:
-        rest, skip_next = [], False
+        rest, targets, skip_next = [], [], False
         for t in words[i + 1:]:
             if skip_next:
                 skip_next = False
+                targets.append(t)
                 continue
-            if re.match(r"^[0-9]*[<>]", t):
-                if re.fullmatch(r"[0-9]*[<>]+", t):
+            m = re.match(r"^[0-9]*[<>]+", t)
+            if m:
+                if m.end() == len(t):
                     skip_next = True
+                else:
+                    targets.append(t[m.end():])
                 continue
             rest.append(t)
         ops = [t for t in rest if t != "--" and not (t.startswith("-") and t != "-" and len(t) > 1)]
@@ -761,6 +765,9 @@ def seg_status(seg, lead_redir, cwd, lone):
             return False, False, False
         cwd2 = cd_cwd(words[i:], cwd, lone)
         okv = os.path.isdir(cwd2)
+        # a redirection to a file can fail and fail the cd with it
+        if okv and any(t != "/dev/null" and not re.fullmatch(r"&[0-9-]", t) for t in targets):
+            return False, False, False
         if neg % 2: okv = not okv
         return True, okv, False
     return False, False, False
