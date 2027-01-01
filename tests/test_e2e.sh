@@ -80,6 +80,11 @@ printf 'quokka\n' > "$R/"$'nl\nname.txt'
 chk "newline in filename reported whole (paths)" bash -c '[[ $2 == *"./$1"* ]]' _ $'nl\nname.txt' "$(run "$B/token-reduce-paths.sh" quokka)"
 chk "newline in filename reported whole (snippet)" bash -c '[[ $2 == *"./$1"* ]]' _ $'nl\nname.txt' "$(run "$B/token-reduce-snippet.sh" quokka)"
 rm "$R/"$'nl\nname.txt'
+NLF="$R/"$'nl\nmany.txt'
+python3 -c 'import sys; open(sys.argv[1],"w").write("quokka40\n"*40)' "$NLF"
+out="$(run "$B/token-reduce-snippet.sh" quokka40)"
+chk "snippet prints all 40 hits for a newline filename" bash -c '[[ $(grep -o quokka40 <<<"$1" | wc -l) == 40 ]]' _ "$out"
+rm -f -- "$NLF"
 python3 -c 'import sys; open(sys.argv[1],"w").write("zebra x\n"*30000)' "$R/many.txt"
 out="$( (ulimit -f 512; cd "$R" && HOME="$H" "$B/token-reduce-snippet.sh" zebra) 2>"$T/err")"; rc=$?
 chk "snippet hit output is capped before the temp file" bash -c '[[ $1 == 0 && ! -s $3 && $2 == *./many.txt* && $(grep -c "^many.txt:" <<<"$2") == 40 ]]' _ "$rc" "$out" "$T/err"
@@ -370,6 +375,7 @@ chk "hook cd in a pipe does not take effect" test -z "$(bash_cwd "$H/real" "cd $
 chk "hook cd before & does not take effect" test -z "$(bash_cwd "$H/real" "cd $H & wait; find linkdir")"
 chk "hook cd after && and || still takes effect" grep -q additionalContext <<<"$(bash_cwd "$H/real" "true && cd $H || exit; find linkdir")"
 chk "hook cd with 2>&1 or &> still takes effect" bash -c '[[ -z $1 && -z $2 ]]' _ "$(bash_cwd "$H" 'cd real >/dev/null 2>&1 && find linkdir')" "$(bash_cwd "$H" 'cd real &>/dev/null; find linkdir')"
+chk "hook cd with a redirect that can fail leaves || reachable" grep -q additionalContext <<<"$(bash_cwd "$H" "cd real > missing/out || find $H/linkdir")"
 chk "hook apostrophe in a comment does not hide the end of a subshell" test -z "$(bash_cwd "$H/real" "(cd $H # don't leak\\n ls)\\nfind linkdir -name '*.x'")"
 chk "hook apostrophe in a comment: the find after it is still read" grep -q additionalContext <<<"$(bash_cwd "$H" "(cd real # don't leak\\n ls)\\nfind linkdir -name '*.x'")"
 chk "hook unknown folder stays unknown after .." bash -c '[[ -z $1 && -z $2 ]]' _ "$(bash_cwd "$H" 'cd \"$X/..\" && find linkdir')" "$(bash_cwd "$H" 'cd $(pwd) && cd .. && find linkdir')"
