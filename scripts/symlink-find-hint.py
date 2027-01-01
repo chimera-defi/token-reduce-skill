@@ -8,7 +8,9 @@ except BaseException:
 if b"find" not in raw and b"\\u006" not in raw: sys.exit(0)
 import bisect, json, os, re, shlex
 def expand(p):
-    return os.path.expanduser(re.sub(r"^\$\{?HOME\}?(?=/|$)", lambda m: os.environ.get("HOME", ""), p))
+    home = os.environ.get("HOME", "")
+    p = re.sub(r"^\$\{HOME\}|^\$HOME(?=$|[^A-Za-z0-9_])", lambda m: home, p)
+    return os.path.expanduser(p)
 def ansi_c_word(line, j):  # j is just past the opening quote of $'...'
     n, out = len(line), []
     simple = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n",
