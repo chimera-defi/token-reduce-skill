@@ -112,7 +112,7 @@ home_has_symlink_bridge() {  # any symlink on a scanned path or its ancestors ca
       d="$base/$c"
       while [[ $d == "$base"/* ]]; do [[ -L $d ]] && return 0; d="${d%/*}"; done
     done
-    for c in "$base"/*[hH][oO][lL][dD][oO][uU][tT]*; do [[ -L $c ]] && return 0; done
+    for c in "$base"/*[hH][oO][lL][dD][oO][uU][tT]* "$base"/.*[hH][oO][lL][dD][oO][uU][tT]*; do [[ -L $c ]] && return 0; done
   done
   return 1
 }
@@ -147,7 +147,7 @@ add_protected_home() {
     add_private_path "$p/$c"
   done
   for c in .codex .claude .gemini .config; do add_credential_path "$p/$c"; done
-  for c in "$p"/*[hH][oO][lL][dD][oO][uU][tT]*; do add_private_path "$c"; done
+  for c in "$p"/*[hH][oO][lL][dD][oO][uU][tT]* "$p"/.*[hH][oO][lL][dD][oO][uU][tT]*; do add_private_path "$c"; done
   if [[ -n $w && $w != "$p" ]]; then
     add_private_path "$w/secrets"
     add_private_path "$w/agent-memory"
@@ -156,7 +156,7 @@ add_protected_home() {
       add_private_path "$w/$c"
     done
     for c in .codex .claude .gemini .config; do add_credential_path "$w/$c"; done
-    for c in "$w"/*[hH][oO][lL][dD][oO][uU][tT]*; do add_private_path "$c"; done
+    for c in "$w"/*[hH][oO][lL][dD][oO][uU][tT]* "$w"/.*[hH][oO][lL][dD][oO][uU][tT]*; do add_private_path "$c"; done
   fi
 }
 add_protected_home "${HOME:-}"
