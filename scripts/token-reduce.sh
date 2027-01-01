@@ -104,6 +104,18 @@ add_credential_path() {  # like add_private_path, but a git repo inside it stays
   c="$(cd -- "$src" 2>/dev/null && pwd -P)" || c="$(abs_norm "$src")"
   [[ -n $c ]] && credential+=("$(canon "$c")")
 }
+home_has_symlink_bridge() {  # any symlink on a scanned path or its ancestors can resolve into the root
+  local base="$1" c d
+  for base in "$1" ${2:+"$2"}; do
+    [[ -L $base || -L $base/workspace ]] && return 0
+    for c in secrets agent-memory .config/crss .ssh .gnupg .aws .docker .kube .password-store .config/gcloud .config/gh .local/bin .bun/bin .foundry/bin .codex .claude .gemini .config; do
+      d="$base/$c"
+      while [[ $d == "$base"/* ]]; do [[ -L $d ]] && return 0; d="${d%/*}"; done
+    done
+    for c in "$base"/*[hH][oO][lL][dD][oO][uU][tT]*; do [[ -L $c ]] && return 0; done
+  done
+  return 1
+}
 add_protected_home() {
   local h="$1" p w c rel
   [[ -n $h ]] || return 0
@@ -122,6 +134,9 @@ add_protected_home() {
   if contains "$root" "$p" || is_under "$root" "$p"; then rel=1
   elif [[ -n $w ]] && { contains "$root" "$w" || is_under "$root" "$w"; }; then rel=1
   fi
+  # a symlinked private/credential/holdout path can resolve into an unrelated root,
+  # so the scans may only be skipped when no bridge exists
+  if [[ $rel == 0 ]] && home_has_symlink_bridge "$p" "$w"; then rel=1; fi
   [[ $rel == 1 ]] || return 0
   # a private folder is refused when it is the search root, not only when the root contains it
   add_private_path "$p/secrets"
