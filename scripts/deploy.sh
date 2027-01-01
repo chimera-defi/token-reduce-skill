@@ -4,7 +4,8 @@
 set -eu
 unset CDPATH
 [[ $# -le 1 ]] || { echo "usage: $0 [--dry-run|--apply]" >&2; exit 2; }
-mode="${1:---dry-run}"
+mode="${1-}"
+if [[ $# -eq 0 ]]; then mode="--dry-run"; fi
 case "$mode" in --dry-run|--apply) ;; *) echo "usage: $0 [--dry-run|--apply]" >&2; exit 2 ;; esac
 [[ -n ${HOME:-} ]] || { echo 'deploy: HOME is not set' >&2; exit 1; }
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
