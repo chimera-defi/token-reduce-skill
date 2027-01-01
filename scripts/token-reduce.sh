@@ -104,39 +104,60 @@ add_credential_path() {  # like add_private_path, but a git repo inside it stays
   c="$(cd -- "$src" 2>/dev/null && pwd -P)" || c="$(abs_norm "$src")"
   [[ -n $c ]] && credential+=("$(canon "$c")")
 }
+home_has_symlink_bridge() {  # any symlink on a scanned path or its ancestors can resolve into the root
+  local base="$1" c d
+  for base in "$1" ${2:+"$2"}; do
+    [[ -L $base || -L $base/workspace ]] && return 0
+    for c in secrets agent-memory .config/crss .ssh .gnupg .aws .docker .kube .password-store .config/gcloud .config/gh .local/bin .bun/bin .foundry/bin .codex .claude .gemini .config; do
+      d="$base/$c"
+      while [[ $d == "$base"/* ]]; do [[ -L $d ]] && return 0; d="${d%/*}"; done
+    done
+    for c in "$base"/*[hH][oO][lL][dD][oO][uU][tT]*; do [[ -L $c ]] && return 0; done
+  done
+  return 1
+}
 add_protected_home() {
-  local h="$1" p w c
+  local h="$1" p w c rel
   [[ -n $h ]] || return 0
   p="$(cd -- "$h" 2>/dev/null && pwd -P)" || p="$(abs_norm "$h")"
   p="$(canon "$p")"
-  [[ -n $p ]] && protect+=("$p")
-  w=""
-  [[ -n $p ]] && { w="$(cd -- "$p/workspace" 2>/dev/null && pwd -P)" || w=""; }
-  [[ -n $w ]] && protect+=("$(canon "$w")")
-  # a private folder is refused when it is the search root, not only when the root contains it
   [[ -n $p ]] || return 0
+  protect+=("$p")
+  w=""
+  if [[ -d "$p/workspace" || -L "$p/workspace" ]]; then
+    w="$(cd -- "$p/workspace" 2>/dev/null && pwd -P)" || w=""
+    [[ -n $w ]] && w="$(canon "$w")"
+  fi
+  [[ -n $w && $w != "$p" ]] && protect+=("$w")
+  # skip expensive private/credential scans when root is unrelated to this home
+  rel=0
+  if contains "$root" "$p" || is_under "$root" "$p"; then rel=1
+  elif [[ -n $w ]] && { contains "$root" "$w" || is_under "$root" "$w"; }; then rel=1
+  fi
+  # a symlinked private/credential/holdout path can resolve into an unrelated root,
+  # so the scans may only be skipped when no bridge exists
+  if [[ $rel == 0 ]] && home_has_symlink_bridge "$p" "$w"; then rel=1; fi
+  [[ $rel == 1 ]] || return 0
+  # a private folder is refused when it is the search root, not only when the root contains it
   add_private_path "$p/secrets"
   add_private_path "$p/agent-memory"
   add_private_path "$p/.config/crss"
-  if [[ -n $w ]]; then
-    add_private_path "$w/secrets"
-    add_private_path "$w/agent-memory"
-    add_private_path "$w/.config/crss"
-  fi
   # credential stores are never searched as a whole; an installed skill checkout inside one is a repo
   for c in .ssh .gnupg .aws .docker .kube .password-store .config/gcloud .config/gh .local/bin .bun/bin .foundry/bin; do
     add_private_path "$p/$c"
   done
   for c in .codex .claude .gemini .config; do add_credential_path "$p/$c"; done
-  if [[ -n $w ]]; then
+  for c in "$p"/*[hH][oO][lL][dD][oO][uU][tT]*; do add_private_path "$c"; done
+  if [[ -n $w && $w != "$p" ]]; then
+    add_private_path "$w/secrets"
+    add_private_path "$w/agent-memory"
+    add_private_path "$w/.config/crss"
     for c in .ssh .gnupg .aws .docker .kube .password-store .config/gcloud .config/gh .local/bin .bun/bin .foundry/bin; do
       add_private_path "$w/$c"
     done
     for c in .codex .claude .gemini .config; do add_credential_path "$w/$c"; done
+    for c in "$w"/*[hH][oO][lL][dD][oO][uU][tT]*; do add_private_path "$c"; done
   fi
-  for c in "$p"/*[hH][oO][lL][dD][oO][uU][tT]*; do add_private_path "$c"; done
-  [[ -n $w ]] || return 0
-  for c in "$w"/*[hH][oO][lL][dD][oO][uU][tT]*; do add_private_path "$c"; done
 }
 add_protected_home "${HOME:-}"
 # system credential stores outside any home are refused too
@@ -163,9 +184,12 @@ holdout_chain() {
 for h in "${HOME:-}" "$passwd_home"; do
   [[ -n $h ]] || continue
   b="$(cd -- "$h" 2>/dev/null && pwd -P)" || b="$(abs_norm "$h")"
+  b="$(canon "$b")"
   [[ -n $b ]] || continue
+  # holdout_chain is false outside its base; ~/workspace may resolve outside home, so check both
   holdout_chain "$b" && { refused=1; break; }
   bw="$(cd -- "$b/workspace" 2>/dev/null && pwd -P)" || bw=""
+  [[ -n $bw ]] && bw="$(canon "$bw")"
   [[ -n $bw ]] || continue
   holdout_chain "$bw" && { refused=1; break; }
 done

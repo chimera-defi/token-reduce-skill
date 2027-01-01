@@ -176,6 +176,9 @@ chk "relative unenterable HOME still refuses the home root" bash -c '[[ $1 == 2 
 SU="$T/symunenter"; mkdir -p "$SU/target/home/deep/x-holdout"; echo 'symlink holdout marker' > "$SU/target/home/deep/x-holdout/n.md"; ln -s "$SU/target" "$SU/link"
 out="$(cd "$R" && HOME="$SU/link/nodir/../home" TOKEN_REDUCE_REPO_ROOT="$SU/target/home/deep/x-holdout" "$B/token-reduce-paths.sh" holdout marker 2>"$T/err"; echo "rc=$?")"
 chk "symlinked unenterable HOME still refuses a holdout root" bash -c '[[ $1 == *"rc=2"* && $1 != *n.md* ]] && grep -q "not searching" "$2"' _ "$out" "$T/err"
+EW="$T/extws"; mkdir -p "$EW/home" "$EW/ext/proj/x-holdout/sub"; echo 'outside workspace marker' > "$EW/ext/proj/x-holdout/sub/n.md"; ln -s "$EW/ext" "$EW/home/workspace"
+out="$(cd "$R" && HOME="$EW/home" TOKEN_REDUCE_REPO_ROOT="$EW/ext/proj/x-holdout/sub" "$B/token-reduce-paths.sh" outside workspace marker 2>"$T/err"; echo "rc=$?")"
+chk "workspace outside home still refuses a deep holdout root" bash -c '[[ $1 == *"rc=2"* && $1 != *n.md* ]] && grep -q "not searching" "$2"' _ "$out" "$T/err"
 LN="$T/locked"; mkdir "$LN"; chmod 000 "$LN"
 out="$(cd "$R" && HOME="$H" TOKEN_REDUCE_REPO_ROOT="$LN" "$B/token-reduce-snippet.sh" quokka 2>"$T/err")"; rc=$?
 chmod 700 "$LN"
