@@ -104,15 +104,33 @@ add_credential_path() {  # like add_private_path, but a git repo inside it stays
   c="$(cd -- "$src" 2>/dev/null && pwd -P)" || c="$(abs_norm "$src")"
   [[ -n $c ]] && credential+=("$(canon "$c")")
 }
+walk_symlinks() {
+  local d="$1" depth="$2" e
+  (( depth > 10 )) && return 1
+  for e in "$d"/* "$d"/.*; do
+    [[ $e == "$d"/. || $e == "$d"/.. ]] && continue
+    [[ -e $e || -L $e ]] || continue
+    (( BVISITS++ > 20000 )) && return 0
+    [[ -L $e ]] && return 0
+    [[ -d $e && ! -L $e ]] || continue
+    walk_symlinks "$e" "$((depth + 1))" && return 0
+  done
+  return 1
+}
 home_has_symlink_bridge() {  # any symlink on a scanned path or its ancestors can resolve into the root
   local base="$1" c d
+  BVISITS=0
   for base in "$1" ${2:+"$2"}; do
     [[ -L $base || -L $base/workspace ]] && return 0
     for c in secrets agent-memory .config/crss .ssh .gnupg .aws .docker .kube .password-store .config/gcloud .config/gh .local/bin .bun/bin .foundry/bin .codex .claude .gemini .config; do
       d="$base/$c"
       while [[ $d == "$base"/* ]]; do [[ -L $d ]] && return 0; d="${d%/*}"; done
+      [[ -d $d && ! -L $d ]] && { walk_symlinks "$d" 0 && return 0; }
     done
-    for c in "$base"/*[hH][oO][lL][dD][oO][uU][tT]* "$base"/.*[hH][oO][lL][dD][oO][uU][tT]*; do [[ -L $c ]] && return 0; done
+    for c in "$base"/*[hH][oO][lL][dD][oO][uU][tT]* "$base"/.*[hH][oO][lL][dD][oO][uU][tT]*; do
+      [[ -L $c ]] && return 0
+      [[ -d $c && ! -L $c ]] && { walk_symlinks "$c" 0 && return 0; }
+    done
   done
   return 1
 }
@@ -169,6 +187,31 @@ if [[ $passwd_home != /* ]]; then
   [[ $passwd_home == /* ]] || passwd_home=""
 fi
 add_protected_home "$passwd_home"
+collect_private_symlinks() {
+  local d="$1" depth="$2" e
+  (( depth > 10 )) && return 0
+  for e in "$d"/* "$d"/.*; do
+    [[ $e == "$d"/. || $e == "$d"/.. ]] && continue
+    [[ -e $e || -L $e ]] || continue
+    (( VISITS++ > 20000 )) && return 0
+    [[ -L $e ]] && add_private_path "$e"
+    [[ -d $e && ! -L $e ]] && collect_private_symlinks "$e" "$((depth + 1))"
+  done
+}
+VISITS=0
+declare -A EXPANDED=()
+while :; do
+  grew=0
+  for d in ${private[@]+"${private[@]}"}; do
+    [[ -d $d && ! -L $d ]] || continue
+    [[ -n ${EXPANDED[$d]:-} ]] && continue
+    EXPANDED[$d]=1
+    collect_private_symlinks "$d" 0
+    grew=1
+  done
+  (( grew == 0 )) && break
+done
+unset EXPANDED VISITS
 refused=0
 # a root inside a *holdout* folder in $HOME or ~/workspace is refused at any depth
 holdout_chain() {
