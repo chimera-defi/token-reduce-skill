@@ -105,15 +105,16 @@ add_credential_path() {  # like add_private_path, but a git repo inside it stays
   [[ -n $c ]] && credential+=("$(canon "$c")")
 }
 walk_symlinks() {
-  local d="$1" depth="$2" e
-  (( depth > 10 )) && return 1
-  for e in "$d"/* "$d"/.*; do
-    [[ $e == "$d"/. || $e == "$d"/.. ]] && continue
-    [[ -e $e || -L $e ]] || continue
-    (( BVISITS++ > 20000 )) && return 0
-    [[ -L $e ]] && return 0
-    [[ -d $e && ! -L $e ]] || continue
-    walk_symlinks "$e" "$((depth + 1))" && return 0
+  local -a dirs=("$1"); local i=0 d e
+  while (( i < ${#dirs[@]} )); do
+    d="${dirs[i]}"; i=$((i + 1))
+    for e in "$d"/* "$d"/.*; do
+      [[ $e == "$d"/. || $e == "$d"/.. ]] && continue
+      [[ -e $e || -L $e ]] || continue
+      (( BVISITS++ > 20000 )) && return 0
+      [[ -L $e ]] && return 0
+      [[ -d $e ]] && dirs+=("$e")
+    done
   done
   return 1
 }
@@ -126,11 +127,11 @@ home_has_symlink_bridge() {  # any symlink on a scanned path or its ancestors ca
       d="$base/$c"
       while [[ $d == "$base"/* ]]; do [[ -L $d ]] && return 0; d="${d%/*}"; done
       p="$base/$c"
-      [[ -d $p && ! -L $p ]] && { walk_symlinks "$p" 0 && return 0; }
+      [[ -d $p && ! -L $p ]] && { walk_symlinks "$p" && return 0; }
     done
     for c in "$base"/*[hH][oO][lL][dD][oO][uU][tT]* "$base"/.*[hH][oO][lL][dD][oO][uU][tT]*; do
       [[ -L $c ]] && return 0
-      [[ -d $c && ! -L $c ]] && { walk_symlinks "$c" 0 && return 0; }
+      [[ -d $c && ! -L $c ]] && { walk_symlinks "$c" && return 0; }
     done
   done
   return 1
@@ -189,14 +190,16 @@ if [[ $passwd_home != /* ]]; then
 fi
 add_protected_home "$passwd_home"
 collect_private_symlinks() {
-  local d="$1" depth="$2" e
-  (( depth > 10 )) && return 0
-  for e in "$d"/* "$d"/.*; do
-    [[ $e == "$d"/. || $e == "$d"/.. ]] && continue
-    [[ -e $e || -L $e ]] || continue
-    (( VISITS++ > 20000 )) && return 0
-    [[ -L $e ]] && add_private_path "$e"
-    [[ -d $e && ! -L $e ]] && collect_private_symlinks "$e" "$((depth + 1))"
+  local -a dirs=("$1"); local i=0 d e
+  while (( i < ${#dirs[@]} )); do
+    d="${dirs[i]}"; i=$((i + 1))
+    for e in "$d"/* "$d"/.*; do
+      [[ $e == "$d"/. || $e == "$d"/.. ]] && continue
+      [[ -e $e || -L $e ]] || continue
+      (( VISITS++ > 20000 )) && return 0
+      if [[ -L $e ]]; then add_private_path "$e"; continue; fi
+      [[ -d $e ]] && dirs+=("$e")
+    done
   done
 }
 VISITS=0
@@ -207,7 +210,7 @@ while :; do
     [[ -d $d && ! -L $d ]] || continue
     [[ -n ${EXPANDED[$d]:-} ]] && continue
     EXPANDED[$d]=1
-    collect_private_symlinks "$d" 0
+    collect_private_symlinks "$d"
     grew=1
   done
   (( grew == 0 )) && break
