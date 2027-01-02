@@ -194,6 +194,10 @@ chk "symlink in a large private folder is refused" bash -c '[[ $1 == *"rc=2"* &&
 mkdir -p "$T/roothome/secrets"; ln -s / "$T/roothome/secrets/root-link"
 out="$(cd "$R" && HOME="$T/roothome" TOKEN_REDUCE_REPO_ROOT="$T/capout" timeout 10 "$B/token-reduce-paths.sh" cap marker 2>"$T/err"; echo "rc=$?")"
 chk "symlink in a private folder to / is refused" bash -c '[[ $1 == *"rc=2"* && $1 != *n.md* ]] && grep -q "not searching" "$2"' _ "$out" "$T/err"
+RL="$T/rootlinkhome"; mkdir -p "$RL/secrets" "$T/rlout"; echo 'rootlink marker' > "$T/rlout/n.md"; git -C "$T/rlout" init -q
+ln -s / "$RL/secrets/rootlink"
+out="$(cd "$R" && HOME="$RL" TOKEN_REDUCE_REPO_ROOT="$T/rlout" timeout 5 "$B/token-reduce-paths.sh" rootlink marker 2>"$T/err"; echo "rc=$?")"
+chk "private symlink to / is refused without walking the filesystem" bash -c '[[ $1 == *"rc=2"* && $1 != *n.md* ]] && grep -q "not searching" "$2"' _ "$out" "$T/err"
 LN="$T/locked"; mkdir "$LN"; chmod 000 "$LN"
 out="$(cd "$R" && HOME="$H" TOKEN_REDUCE_REPO_ROOT="$LN" "$B/token-reduce-snippet.sh" quokka 2>"$T/err")"; rc=$?
 chmod 700 "$LN"

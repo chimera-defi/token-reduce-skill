@@ -91,12 +91,16 @@ if in_dotgit "$given" || in_dotgit "$root" || in_gitdir "$root"; then
 fi
 contains() { [[ $2 == "$1" || $2 == "$1"/* || ( $1 == / && $2 == /* ) ]]; }
 is_under() { [[ $1 == "$2" || $1 == "$2"/* || ( $2 == / && $1 == /* ) ]]; }
-protect=(); private=(); credential=()
+protect=(); private=(); credential=(); scan=()
 add_private_path() {  # a folder or file the search root must not be inside of
-  local c="$1" src="$1"
+  local c="$1" src="$1" islink=0
   [[ -n $c && ( -e $c || -L $c ) ]] || return 0
+  [[ -L $src ]] && islink=1
   c="$(cd -- "$src" 2>/dev/null && pwd -P)" || c="$(abs_norm "$src")"
-  [[ -n $c ]] && private+=("$(canon "$c")")
+  [[ -n $c ]] || return 0
+  c="$(canon "$c")"
+  private+=("$c")
+  [[ $islink == 0 && -d $c ]] && scan+=("$c")
 }
 add_credential_path() {  # like add_private_path, but a git repo inside it stays searchable
   local c="$1" src="$1"
@@ -211,26 +215,21 @@ collect_private_symlinks() {
 }
 declare -A EXPANDED=()
 walked=()
-while :; do
-  grew=0
-  for d in ${private[@]+"${private[@]}"}; do
-    [[ -d $d && ! -L $d ]] || continue
-    [[ -n ${EXPANDED[$d]:-} ]] && continue
-    EXPANDED[$d]=1
-    grew=1
-    # a folder already matching the search root settles the refusal below, and a
-    # folder inside one already walked has had its symlinks collected; walking
-    # either again (say a private symlink to /) makes the scan unbounded
-    if contains "$root" "$d" || is_under "$root" "$d"; then continue; fi
-    skip=0
-    for wr in ${walked[@]+"${walked[@]}"}; do
-      if is_under "$d" "$wr"; then skip=1; break; fi
-    done
-    (( skip )) && continue
-    walked+=("$d")
-    collect_private_symlinks "$d"
+for d in ${scan[@]+"${scan[@]}"}; do
+  [[ -d $d && ! -L $d ]] || continue
+  [[ -n ${EXPANDED[$d]:-} ]] && continue
+  EXPANDED[$d]=1
+  # a folder already matching the search root settles the refusal below, and a
+  # folder inside one already walked has had its symlinks collected; walking
+  # either again (say a private symlink to /) makes the scan unbounded
+  if contains "$root" "$d" || is_under "$root" "$d"; then continue; fi
+  skip=0
+  for wr in ${walked[@]+"${walked[@]}"}; do
+    if is_under "$d" "$wr"; then skip=1; break; fi
   done
-  (( grew == 0 )) && break
+  (( skip )) && continue
+  walked+=("$d")
+  collect_private_symlinks "$d"
 done
 unset EXPANDED walked
 refused=0
