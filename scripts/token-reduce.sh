@@ -196,13 +196,11 @@ collect_private_symlinks() {
     for e in "$d"/* "$d"/.*; do
       [[ $e == "$d"/. || $e == "$d"/.. ]] && continue
       [[ -e $e || -L $e ]] || continue
-      (( VISITS++ > 20000 )) && return 0
       if [[ -L $e ]]; then add_private_path "$e"; continue; fi
       [[ -d $e ]] && dirs+=("$e")
     done
   done
 }
-VISITS=0
 declare -A EXPANDED=()
 while :; do
   grew=0
@@ -215,7 +213,7 @@ while :; do
   done
   (( grew == 0 )) && break
 done
-unset EXPANDED VISITS
+unset EXPANDED
 refused=0
 # a root inside a *holdout* folder in $HOME or ~/workspace is refused at any depth
 holdout_chain() {
