@@ -90,13 +90,16 @@ if in_dotgit "$given" || in_dotgit "$root" || in_gitdir "$root"; then
   echo 'token-reduce: not searching inside .git; cd into the worktree' >&2; exit 2
 fi
 contains() { [[ $2 == "$1" || $2 == "$1"/* || ( $1 == / && $2 == /* ) ]]; }
-is_under() { [[ $1 == "$2" || $1 == "$2"/* ]]; }
-protect=(); private=(); credential=()
+is_under() { [[ $1 == "$2" || $1 == "$2"/* || ( $2 == / && $1 == /* ) ]]; }
+protect=(); private=(); credential=(); scan=()
 add_private_path() {  # a folder or file the search root must not be inside of
   local c="$1" src="$1"
   [[ -n $c && ( -e $c || -L $c ) ]] || return 0
   c="$(cd -- "$src" 2>/dev/null && pwd -P)" || c="$(abs_norm "$src")"
-  [[ -n $c ]] && private+=("$(canon "$c")")
+  [[ -n $c ]] || return 0
+  c="$(canon "$c")"
+  private+=("$c")
+  [[ -d $c ]] && scan+=("$c")
 }
 add_credential_path() {  # like add_private_path, but a git repo inside it stays searchable
   local c="$1" src="$1"
@@ -190,30 +193,46 @@ if [[ $passwd_home != /* ]]; then
 fi
 add_protected_home "$passwd_home"
 collect_private_symlinks() {
-  local -a dirs=("$1"); local i=0 d e
+  local e
+  if type -P find >/dev/null; then
+    # find does not follow symlinks, so this lists the symlink entries under real
+    # folders only; it also stops at filesystem loops and scans large trees fast.
+    # only a directory symlink can lead to a search root or hold further symlinks
+    while IFS= read -r -d '' e; do [[ -d $e ]] && add_private_path "$e"; done < <(find "$1" -type l -print0 2>/dev/null)
+    return 0
+  fi
+  local -a dirs=("$1"); local i=0 d
   while (( i < ${#dirs[@]} )); do
     d="${dirs[i]}"; i=$((i + 1))
     for e in "$d"/* "$d"/.*; do
       [[ $e == "$d"/. || $e == "$d"/.. ]] && continue
       [[ -e $e || -L $e ]] || continue
-      if [[ -L $e ]]; then add_private_path "$e"; continue; fi
+      if [[ -L $e ]]; then [[ -d $e ]] && add_private_path "$e"; continue; fi
       [[ -d $e ]] && dirs+=("$e")
     done
   done
 }
 declare -A EXPANDED=()
-while :; do
-  grew=0
-  for d in ${private[@]+"${private[@]}"}; do
-    [[ -d $d && ! -L $d ]] || continue
-    [[ -n ${EXPANDED[$d]:-} ]] && continue
-    EXPANDED[$d]=1
-    collect_private_symlinks "$d"
-    grew=1
+walked=()
+i=0
+while (( i < ${#scan[@]} )); do
+  d="${scan[i]}"; i=$((i + 1))
+  [[ -d $d && ! -L $d ]] || continue
+  [[ -n ${EXPANDED[$d]:-} ]] && continue
+  EXPANDED[$d]=1
+  # a folder already matching the search root settles the refusal below, and a
+  # folder inside one already walked has had its symlinks collected; walking
+  # either again (say a private symlink to /) makes the scan unbounded
+  if contains "$root" "$d" || is_under "$root" "$d"; then continue; fi
+  skip=0
+  for wr in ${walked[@]+"${walked[@]}"}; do
+    if is_under "$d" "$wr"; then skip=1; break; fi
   done
-  (( grew == 0 )) && break
+  (( skip )) && continue
+  walked+=("$d")
+  collect_private_symlinks "$d"
 done
-unset EXPANDED
+unset EXPANDED walked i d
 refused=0
 # a root inside a *holdout* folder in $HOME or ~/workspace is refused at any depth
 holdout_chain() {
