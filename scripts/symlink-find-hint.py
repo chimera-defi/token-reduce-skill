@@ -711,8 +711,8 @@ def cd_cwd(seg, cwd, lone):
     for t in seg[1:]:
         if skip_next:
             skip_next = False; continue
-        if re.match(r"^[0-9]*[<>]", t):
-            if re.fullmatch(r"[0-9]*[<>]+", t):
+        if REDIR.match(t):
+            if REDIR_WORD.fullmatch(t):
                 skip_next = True
             continue
         args.append(t)
@@ -869,18 +869,32 @@ def seg_status(seg, lead_redir, cwd, lone, lead_tg=()):
         if neg % 2: ok = not ok
         return True, ok, True
     if name == "cd" and not lone:
-        rest, targets, skip_next = [], [], False
+        rest, targets, skip_next, pend, fdwords = [], [], False, ">", []
         for t in words[i + 1:]:
             if skip_next:
                 skip_next = False
-                targets.append(t)
-                continue
-            m = re.match(r"^[0-9]*[<>]+", t)
-            if m:
-                if m.end() == len(t):
-                    skip_next = True
+                if pend.endswith("&"):
+                    if re.fullmatch(r"[0-9-]+", t):
+                        continue
+                    fdwords.append((pend, t))
                 else:
-                    targets.append(t[m.end():])
+                    targets.append(t)
+                continue
+            m = REDIR.match(t)
+            if m:
+                op = m.group(0); rest_t = t[len(op):]
+                if op.endswith("&"):
+                    if rest_t:
+                        if re.fullmatch(r"[0-9-]+", rest_t):
+                            continue
+                        fdwords.append((op, rest_t))
+                    else:
+                        pend = op; skip_next = True
+                    continue
+                if rest_t:
+                    targets.append(rest_t)
+                else:
+                    pend = op; skip_next = True
                 continue
             rest.append(t)
         ops = [t for t in rest if t != "--" and not (t.startswith("-") and t != "-" and len(t) > 1)]
@@ -891,6 +905,8 @@ def seg_status(seg, lead_redir, cwd, lone, lead_tg=()):
         okv = os.path.isdir(cwd2)
         # a redirection to a file can fail and fail the cd with it
         if okv and any(not safe_target(t) for t in targets + list(lead_tg)):
+            return False, False, False
+        if okv and any(redir_fails(op, t, cwd) for op, t in fdwords):
             return False, False, False
         if neg % 2: okv = not okv
         return True, okv, False
