@@ -186,6 +186,11 @@ rm -rf "$R/x-holdout"
 HH="$T/hidhold"; mkdir -p "$HH/home" "$HH/ext/proj/.x-holdout/sub"; echo 'hidden holdout marker' > "$HH/ext/proj/.x-holdout/sub/n.md"; ln -s "$HH/ext/proj/.x-holdout" "$HH/home/.y-holdout"
 out="$(cd "$R" && HOME="$HH/home" TOKEN_REDUCE_REPO_ROOT="$HH/ext/proj/.x-holdout/sub" "$B/token-reduce-paths.sh" hidden holdout marker 2>"$T/err"; echo "rc=$?")"
 chk "hidden holdout symlink target is refused" bash -c '[[ $1 == *"rc=2"* && $1 != *n.md* ]] && grep -q "not searching" "$2"' _ "$out" "$T/err"
+CAPH="$T/caphome"; mkdir -p "$CAPH/secrets" "$T/capout"; echo 'cap marker' > "$T/capout/n.md"; git -C "$T/capout" init -q
+python3 -c 'import os,sys; [open(os.path.join(sys.argv[1],str(i)),"w").close() for i in range(20050)]' "$CAPH/secrets"
+ln -s "$T/capout" "$CAPH/secrets/zz-link"
+out="$(cd "$R" && HOME="$CAPH" TOKEN_REDUCE_REPO_ROOT="$T/capout" "$B/token-reduce-paths.sh" cap marker 2>"$T/err"; echo "rc=$?")"
+chk "symlink in a large private folder is refused" bash -c '[[ $1 == *"rc=2"* && $1 != *n.md* ]] && grep -q "not searching" "$2"' _ "$out" "$T/err"
 LN="$T/locked"; mkdir "$LN"; chmod 000 "$LN"
 out="$(cd "$R" && HOME="$H" TOKEN_REDUCE_REPO_ROOT="$LN" "$B/token-reduce-snippet.sh" quokka 2>"$T/err")"; rc=$?
 chmod 700 "$LN"
