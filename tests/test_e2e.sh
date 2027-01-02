@@ -407,6 +407,7 @@ chk "hook cd with 2>&1 or &> still takes effect" bash -c '[[ -z $1 && -z $2 ]]' 
 chk "hook cd with a redirect that can fail leaves || reachable" grep -q additionalContext <<<"$(bash_cwd "$H" "cd real > missing/out || find $H/linkdir")"
 RF="$T/cdredir"; mkdir -p "$RF/real" "$RF/1"; : > "$RF/2"; ln -s "$RF/real" "$RF/linkdir"
 chk "hook cd file redirect to a directory target fails and 2>&1 still takes effect" bash -c '[[ $1 == *additionalContext* && -z $2 && $3 == *additionalContext* && -z $4 && -z $5 ]]' _ "$(bash_cwd "$RF" "cd real > 1; find linkdir")" "$(bash_cwd "$RF" "cd real >/dev/null 2>&1; find linkdir")" "$(bash_cwd "$RF" "cd real >| 1; find linkdir")" "$(bash_cwd "$RF" "cd real >| 2; find linkdir")" "$(bash_cwd "$RF" "cd real < 1; find linkdir")"
+chk "hook cd file redirect to /dev/stdout still takes effect" test -z "$(bash_cwd "$RF" "cd real >/dev/stdout; find linkdir")"
 chk "hook apostrophe in a comment does not hide the end of a subshell" test -z "$(bash_cwd "$H/real" "(cd $H # don't leak\\n ls)\\nfind linkdir -name '*.x'")"
 chk "hook apostrophe in a comment: the find after it is still read" grep -q additionalContext <<<"$(bash_cwd "$H" "(cd real # don't leak\\n ls)\\nfind linkdir -name '*.x'")"
 chk "hook unknown folder stays unknown after .." bash -c '[[ -z $1 && -z $2 ]]' _ "$(bash_cwd "$H" 'cd \"$X/..\" && find linkdir')" "$(bash_cwd "$H" 'cd $(pwd) && cd .. && find linkdir')"

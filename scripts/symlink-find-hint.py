@@ -753,12 +753,12 @@ def redir_fails(op, target, cwd):
     if "<" in op and ">" not in op:
         return not ((os.path.isfile(p) or os.path.isdir(p)) and os.access(p, os.R_OK))
     if ">" in op:
+        if os.path.isdir(p):
+            return True
+        if os.path.exists(p):
+            return not os.access(p, os.W_OK)
         d = os.path.dirname(p) or "."
-        if os.path.isdir(p) or not os.path.isdir(d) or not os.access(d, os.W_OK):
-            return True
-        if os.path.exists(p) and not os.access(p, os.W_OK):
-            return True
-        return False
+        return not os.path.isdir(d) or not os.access(d, os.W_OK)
     return True
 def safe_target(t, op=""):
     if t in ("/dev/null", "/dev/full", "/dev/zero"):
