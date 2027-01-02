@@ -227,6 +227,10 @@ def plain(m):
     if s[0] == "#":
         return ""
     if s[0] in "<>&":
+        if s == ">&":
+            return "\x0b"
+        if s == "<&":
+            return "\x0c"
         return s.replace("&", "")
     if s.startswith("$'"):
         got = ansi_c_word(s, 2); out = []
@@ -290,7 +294,7 @@ def segments(cmd):
             yield seg, t
             seg = []
         else:
-            seg.append(t.translate(UNMASK))
+            seg.append(t.replace("\x0b", ">&").replace("\x0c", "<&").translate(UNMASK))
     yield seg, ""
 LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "timeout", "nohup",
         "exec", "stdbuf", "setsid", "taskset", "ionice", "strace", "ltrace", "watch", "unshare",
@@ -707,8 +711,8 @@ def cd_cwd(seg, cwd, lone):
     for t in seg[1:]:
         if skip_next:
             skip_next = False; continue
-        if re.match(r"^[0-9]*[<>]", t):
-            if re.fullmatch(r"[0-9]*[<>]+", t):
+        if REDIR.match(t):
+            if REDIR_WORD.fullmatch(t):
                 skip_next = True
             continue
         args.append(t)
@@ -752,72 +756,75 @@ def redir_fails(op, target, cwd):
             return True
         return False
     return True
-def safe_target(t):
-    return t in ("/dev/null", "/dev/full", "/dev/zero") or re.fullmatch(r"&?[0-9-]+", t) is not None
+def safe_target(t, op=""):
+    if t in ("/dev/null", "/dev/full", "/dev/zero"):
+        return True
+    if re.fullmatch(r"&[0-9-]+", t):
+        return True
+    return op.endswith("&") and re.fullmatch(r"[0-9-]+", t) is not None
+def redir_target(toks, i):
+    # shlex splits >& / >| into separate tokens; return (target, next_i, fd_dup)
+    if i >= len(toks):
+        return None, i, False
+    t = toks[i]
+    if t == "&":
+        if i + 1 < len(toks) and re.fullmatch(r"[0-9-]+", toks[i + 1]):
+            return None, i + 2, True
+        return (toks[i + 1], i + 2, False) if i + 1 < len(toks) else (None, i + 1, True)
+    if t == "|":
+        return (toks[i + 1], i + 2, False) if i + 1 < len(toks) else (None, i + 1, True)
+    return t, i + 1, False
 def lead_redir_pairs(seg):
-    out, i, skip, lastop = [], 0, False, ">"
+    out, i = [], 0
     while i < len(seg) and seg[i] in CONTROL:
         i += 1
     while i < len(seg):
-        t = seg[i]
-        if skip:
-            skip = False
-            if t and not safe_target(t):
-                out.append((lastop, t))
-            i += 1; continue
+        t = seg[i]; i += 1
         if assignment(t):
-            i += 1; continue
-        m = re.match(r"^[0-9]*[<>]+", t)
-        if m:
-            if m.end() == len(t):
-                skip = True; lastop = m.group(0)
-            else:
-                out.append((m.group(0), t[m.end():]))
-            i += 1; continue
-        m2 = REDIR.match(t)
-        if m2:
-            rest_t = t[m2.end():]
-            op = m2.group(0)
-            if rest_t:
-                if op in (">&", "<&") and re.fullmatch(r"[0-9-]+|&[0-9-]*", rest_t):
-                    pass
-                else:
-                    out.append((op, rest_t))
-            else:
-                skip = True; lastop = op
-            i += 1; continue
-        break
+            continue
+        m = REDIR.match(t)
+        if not m:
+            break
+        op = m.group(0)
+        rest = t[len(op):]
+        if "<<" in op:
+            if not rest and i < len(seg):
+                i += 1
+            continue
+        tgt, fd = rest, False
+        if not tgt:
+            tgt, i, fd = redir_target(seg, i)
+        if fd or not tgt or safe_target(tgt, op):
+            continue
+        out.append((op, tgt))
     return out
 def cd_redir_can_fail(words, mid, lead_seg, cwd):
-    pairs, skip_next, heredoc_next, lastop = [], False, False, ">"
+    pairs = []
     def scan(toks):
-        nonlocal skip_next, heredoc_next, lastop
-        for t in toks:
-            if skip_next:
-                skip_next = False
-                if t and not safe_target(t) and not heredoc_next:
-                    pairs.append((lastop, t))
-                heredoc_next = False
+        i = 0
+        while i < len(toks):
+            t = toks[i]; i += 1
+            if assignment(t):
                 continue
-            m = re.match(r"^[0-9]*[<>]+", t)
-            if m:
-                op = m.group(0)
-                if "<<" in op:
-                    if m.end() == len(t):
-                        skip_next = True; heredoc_next = True
-                    continue
-                if m.end() == len(t):
-                    skip_next = True; lastop = op
-                else:
-                    rest = t[m.end():]
-                    if rest and not safe_target(rest):
-                        pairs.append((op, rest))
+            m = REDIR.match(t)
+            if not m:
                 continue
+            op = m.group(0)
+            rest = t[len(op):]
+            if "<<" in op:
+                if not rest and i < len(toks):
+                    i += 1
+                continue
+            tgt, fd = rest, False
+            if not tgt:
+                tgt, i, fd = redir_target(toks, i)
+            if fd or not tgt or safe_target(tgt, op):
+                continue
+            pairs.append((op, tgt))
     scan(words[1:])
-    skip_next = heredoc_next = False; lastop = ">"
     scan(mid)
     for op, rest in lead_redir_pairs(lead_seg):
-        if rest and not safe_target(rest) and "<<" not in op:
+        if rest and not safe_target(rest, op) and "<<" not in op:
             pairs.append((op, rest))
     return any(redir_fails(op, tgt, cwd) for op, tgt in pairs)
 def seg_status(seg, lead_redir, cwd, lone, lead_tg=()):
@@ -862,18 +869,32 @@ def seg_status(seg, lead_redir, cwd, lone, lead_tg=()):
         if neg % 2: ok = not ok
         return True, ok, True
     if name == "cd" and not lone:
-        rest, targets, skip_next = [], [], False
+        rest, targets, skip_next, pend, fdwords = [], [], False, ">", []
         for t in words[i + 1:]:
             if skip_next:
                 skip_next = False
-                targets.append(t)
-                continue
-            m = re.match(r"^[0-9]*[<>]+", t)
-            if m:
-                if m.end() == len(t):
-                    skip_next = True
+                if pend.endswith("&"):
+                    if re.fullmatch(r"[0-9-]+", t):
+                        continue
+                    fdwords.append((pend, t))
                 else:
-                    targets.append(t[m.end():])
+                    targets.append(t)
+                continue
+            m = REDIR.match(t)
+            if m:
+                op = m.group(0); rest_t = t[len(op):]
+                if op.endswith("&"):
+                    if rest_t:
+                        if re.fullmatch(r"[0-9-]+", rest_t):
+                            continue
+                        fdwords.append((op, rest_t))
+                    else:
+                        pend = op; skip_next = True
+                    continue
+                if rest_t:
+                    targets.append(rest_t)
+                else:
+                    pend = op; skip_next = True
                 continue
             rest.append(t)
         ops = [t for t in rest if t != "--" and not (t.startswith("-") and t != "-" and len(t) > 1)]
@@ -883,7 +904,9 @@ def seg_status(seg, lead_redir, cwd, lone, lead_tg=()):
         cwd2 = cd_cwd(words[i:], cwd, lone)
         okv = os.path.isdir(cwd2)
         # a redirection to a file can fail and fail the cd with it
-        if okv and any(t not in ("/dev/null", "/dev/full", "/dev/zero") and not re.fullmatch(r"&?[0-9-]+", t) for t in targets + list(lead_tg)):
+        if okv and any(not safe_target(t) for t in targets + list(lead_tg)):
+            return False, False, False
+        if okv and any(redir_fails(op, t, cwd) for op, t in fdwords):
             return False, False, False
         if neg % 2: okv = not okv
         return True, okv, False

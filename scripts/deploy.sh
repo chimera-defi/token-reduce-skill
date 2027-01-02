@@ -8,6 +8,9 @@ mode="${1-}"
 if [[ $# -eq 0 ]]; then mode="--dry-run"; fi
 case "$mode" in --dry-run|--apply) ;; *) echo "usage: $0 [--dry-run|--apply]" >&2; exit 2 ;; esac
 [[ -n ${HOME:-} ]] || { echo 'deploy: HOME is not set' >&2; exit 1; }
+[[ $HOME == /* ]] || { echo "deploy: HOME must be an absolute path: $HOME" >&2; exit 1; }
+home="$(readlink -f -- "$HOME")" || { echo "deploy: cannot resolve HOME: $HOME" >&2; exit 1; }
+HOME="$home"
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 skill="${SKILL_ROOT:-$(readlink -f -- "$HOME/.claude/skills/token-reduce" 2>/dev/null || true)}"
 [[ -n $skill && -d $skill ]] || { echo "deploy: skill folder not found: ${skill:-$HOME/.claude/skills/token-reduce}" >&2; exit 1; }
