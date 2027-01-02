@@ -218,7 +218,7 @@ def strip_heredocs(cmd):
     if pending is not None:
         out.append(pending)
     return out
-TEXT = re.compile(r"""\\.|\$'(?:\\.|[^'\\])*'|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*|[<>]&|&>""", re.S)
+TEXT = re.compile(r"""\\.|\$'(?:\\.|[^'\\])*'|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*|[<>]&|[<>]\||&>""", re.S)
 STRUCT = str.maketrans("()`$~;", "\x01\x02\x04\x05\x06\x07")
 DQUOTE = str.maketrans("()`~;", "\x01\x02\x04\x06\x07"); UNMASK = str.maketrans("\x01\x02\x04\x07", "()`;")
 LIT_UNMASK = str.maketrans("\x05\x06", "$~"); SUB = "\x03"
@@ -231,6 +231,8 @@ def plain(m):
             return "\x0b"
         if s == "<&":
             return "\x0c"
+        if s == ">|":
+            return "\x0e"
         return s.replace("&", "")
     if s.startswith("$'"):
         got = ansi_c_word(s, 2); out = []
@@ -294,7 +296,7 @@ def segments(cmd):
             yield seg, t
             seg = []
         else:
-            seg.append(t.replace("\x0b", ">&").replace("\x0c", "<&").translate(UNMASK))
+            seg.append(t.replace("\x0b", ">&").replace("\x0c", "<&").replace("\x0e", ">|").translate(UNMASK))
     yield seg, ""
 LEAD = ("rtk", "proxy", "sudo", "xargs", "env", "time", "nice", "command", "timeout", "nohup",
         "exec", "stdbuf", "setsid", "taskset", "ionice", "strace", "ltrace", "watch", "unshare",
@@ -746,8 +748,10 @@ def redir_fails(op, target, cwd):
         return True
     p = os.path.join(cwd, t) if not os.path.isabs(t) else t
     p = os.path.normpath(p)
+    if "<&" in op:
+        return True
     if "<" in op and ">" not in op:
-        return not (os.path.isfile(p) and os.access(p, os.R_OK))
+        return not ((os.path.isfile(p) or os.path.isdir(p)) and os.access(p, os.R_OK))
     if ">" in op:
         d = os.path.dirname(p) or "."
         if os.path.isdir(p) or not os.path.isdir(d) or not os.access(d, os.W_OK):
